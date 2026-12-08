@@ -13,12 +13,13 @@ Changing a contract needs a proposal first (root `CLAUDE.md`).｜组件之间的
 | `POST /jobs/{id}/progress` | `{stage ≤30, message ≤500}` | `{ok}`（同时是心跳 heartbeat） |
 | `PUT /jobs/{id}/files/{name}?offset=N` | 原始字节 raw bytes ≤ 16 MiB（worker 用 8 MiB） | `200 {size}`；`409 {size}` = 服务器已有 size 字节，从那里续传 |
 | `POST /jobs/{id}/complete` | `{files:{name:{size,sha256}}, title, channel, duration, segments, zh_audio}` | `{ok}`；`409` 大小/校验不符（该文件需重传） |
-| `POST /jobs/{id}/fail` | `{error ≤2000, retryable, rate_limited?: bool, retry_after?: 60–86400 s}` | `{ok}`；`rate_limited` → 状态 `queued`、stage `waiting`、`not_before = now + retry_after`（默认 3 h），**不计入尝试次数**；任务创建超过 3 天后按普通失败处理 |
+| `POST /jobs/{id}/fail` | `{error ≤2000, retryable, rate_limited?: bool, retry_after?: 60–86400 s}` | `{ok}`；`rate_limited` → 状态 `queued`、stage `waiting`、`not_before = now + retry_after`（默认 3 h），**不计入尝试次数**；任务创建超过 3 天后按普通失败处理。**最终失败**（不再重试）时 backend 给 `ALERT_EMAIL` 发邮件，写明原因（Q20） |
+| `POST /alert`（2026-12-09 起） | `{subject 1–200, detail ≤4000}` | `{ok}`；backend 发告警邮件（同一主题 6 小时内只发一次）。worker 用它报告不属于某个任务失败的问题（依赖自检失败、回滚） |
 
 - **Job states｜状态**：`queued → processing → done | failed`。`processing` 超过 30 分钟无心跳会被重新领取；最多 3 次尝试；可重试失败按 `10 × attempts` 分钟退避（`not_before`）。
 - **File names｜文件名白名单**：`video.mp4, en.m4a, zh.m4a, zh_tts.mp3, thumb.jpg, en.json3, zh.json3, segments.json`。`segments.json` 最后移入目录（完成标志）。
-- **Producer｜生产方**：C3 `hyt_worker/api.py::ApiClient`、`hyt_worker/main.py::process_job`
-- **Consumer｜消费方**：C1 `app/routers/hyt.py::claim / progress / upload_chunk / complete / fail`
+- **Producer｜生产方**：C3 `hyt_worker/api.py::ApiClient`、`hyt_worker/main.py::process_job / prepare`
+- **Consumer｜消费方**：C1 `app/routers/hyt.py::claim / progress / upload_chunk / complete / fail / worker_alert`
 - **Compatibility｜兼容**：只允许新增可选字段；改名或删字段要同时升级两边并在此登记。
 - **On failure｜故障**：backend 不可达 → worker 重试 5 次（5–25 s 退避）后放弃本轮，下次 cron 再来；worker 宕机 → 任务停在 `queued`，用户页面显示"等待家中工作机"。磁盘低于 `HYT_MIN_DISK_FREE_GB` → 上传 507。
 
@@ -38,13 +39,16 @@ Changing a contract needs a proposal first (root `CLAUDE.md`).｜组件之间的
 {"schema": 1, "video_id": "…", "source_url": "…", "title": "…", "channel": "…", "duration": 7379.0,
  "created_at": "ISO-8601 UTC", "translator": "llm:<model>+google-dict+google-gtx",
  "zh_audio": "dub | tts", "en_captions": "asr | manual",
+ "checks": {"en_audio_s": 7379.1, "en_words": 21034, "en_captions_end_s": 7377.2,
+            "zh_audio": "youtube dub | edge-tts (<why no dub>)", "zh_captions": "youtube | none (<why>)",
+            "zh_tts_s": 1234.5, "zh_tts_bitrate": 48000, "zh_tts_rate": 24000, "zh_tts_voice": "…"},
  "files": {"video": "video.mp4", "en": "en.m4a", "zh": "zh.m4a | zh_tts.mp3", "thumb": "thumb.jpg|null",
            "captions_en": "en.json3", "captions_zh": "zh.json3|null"},
  "segments": [{"i": 0, "start": 0.0, "end": 4.8, "en": "…", "zh": "…", "zh_yt": "…(可选)",
                "kw": [{"pos": "verb|noun|adj", "word": "as spoken", "lemma": "…", "zh": "…"}],
                "tts": [0.0, 2.1]}]}
 ```
-- **Invariants｜不变量**（backend `_validate_package` 检查）：`schema == 1`；segments 非空；每段 `end > start`；段与段不重叠且按时间排序。`tts` 仅在 `zh_audio == "tts"` 时出现，是 `zh_tts.mp3` 内的秒数区间。
+- **Invariants｜不变量**（backend `_validate_package` 检查）：`schema == 1`；segments 非空；每段 `end > start`；段与段不重叠且按时间排序。`tts` 仅在 `zh_audio == "tts"` 时出现，是 `zh_tts.mp3` 内的秒数区间。`checks`（2026-12-09 起，可选，旧包没有）是 worker 质检的记录，`zh_tts_*` 只在 TTS 时出现；backend 和前端目前不读它。worker 交包前保证（`qc.py`）：英文音频时长与视频一致、英文字幕覆盖视频；TTS 时 `zh_tts.mp3` 全部是同一码率（48 kbit/s）的 MP3 帧，各段 `tts` 区间首尾相接且终点等于文件时长。
 - **Producer｜生产方**：C3 `hyt_worker/pipeline.py::build_package`
 - **Consumers｜消费方**：C1 `app/routers/hyt.py::complete / get_package`；C2 `src/lib/hyt/engine.ts`、`src/routes/hyt/[bookId]/+page.svelte`
 - **Compatibility｜兼容**：新增字段必须可选；破坏性变化 → `schema: 2`，前端同时支持 1 和 2 后再切换。
@@ -67,5 +71,5 @@ Changing a contract needs a proposal first (root `CLAUDE.md`).｜组件之间的
 - **Compatibility｜兼容**：两边路径必须同时改；media 卷挂载点（backend `/app/media`，nginx `/var/www/media`）不可单独改。
 
 ## K-05 · C4 compose → C1 backend: settings｜配置
-`HYT_WORKER_TOKEN`（空 = worker API 关闭）、`HYT_STORAGE_CAP_GB`（默认 15）、`HYT_MIN_DISK_FREE_GB`（默认 20）
+`HYT_WORKER_TOKEN`（空 = worker API 关闭）、`HYT_STORAGE_CAP_GB`（默认 15）、`HYT_MIN_DISK_FREE_GB`（默认 20）、`ALERT_EMAIL`（告警收件人，空 = `ADMIN_EMAIL`；2026-12-09 起）
 由 `docker-compose.yml` 从 `.env` 传入 backend；backend 读 `app/config.py::Settings`。

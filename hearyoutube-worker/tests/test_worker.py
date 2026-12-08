@@ -247,6 +247,7 @@ def test_build_package_mixes_llm_results_with_the_plain_fallback(tmp_path, monke
                  "Ambitious founders rarely sleep well at night."]
     events = [{"tStartMs": i * 30000, "dDurationMs": 4000, "segs": [{"utf8": s}]} for i, s in enumerate(sentences)]
     (work / "en.json3").write_text(json.dumps({"events": events}))
+    _m4a(work / "en.m4a", 95.0)
     monkeypatch.setattr(pipeline, "download_all", lambda *a, **k: Downloaded(
         "vid", "T", "C", 95.0, has_zh_audio=True, en_caption_kind="manual", has_zh_captions=False))
 
@@ -382,6 +383,7 @@ def test_build_package_refuses_to_finish_with_untranslated_chunks(tmp_path, monk
     events = [{"tStartMs": i * 30000, "dDurationMs": 4000, "segs": [{"utf8": s}]}
               for i, s in enumerate(["Hello there my friend.", "Markets collapsed overnight."])]
     (work / "en.json3").write_text(json.dumps({"events": events}))
+    _m4a(work / "en.m4a", 65.0)
     monkeypatch.setattr(pipeline, "download_all", lambda *a, **k: Downloaded(
         "vid", "T", "C", 65.0, has_zh_audio=True, en_caption_kind="manual", has_zh_captions=False))
 
@@ -393,3 +395,230 @@ def test_build_package_refuses_to_finish_with_untranslated_chunks(tmp_path, monk
 
     with pytest.raises(RuntimeError, match="untranslated"):
         pipeline.build_package("u", work, HalfBlank(), nltk_dir)
+
+
+# ---- Q19 quality gate, Chinese fallbacks, package upgrades (2026-12-09) ----
+
+def _m4a(path, seconds: float, version: int = 0) -> None:
+    """A minimal MP4: ftyp + moov/mvhd with the given duration (timescale 1000)."""
+    import struct
+    if version == 1:
+        mvhd_body = bytes([1, 0, 0, 0]) + struct.pack(">QQIQ", 0, 0, 1000, int(seconds * 1000)) + b"\0" * 80
+    else:
+        mvhd_body = bytes(4) + struct.pack(">IIII", 0, 0, 1000, int(seconds * 1000)) + b"\0" * 80
+    mvhd = struct.pack(">I4s", 8 + len(mvhd_body), b"mvhd") + mvhd_body
+    moov = struct.pack(">I4s", 8 + len(mvhd), b"moov") + mvhd
+    ftyp = struct.pack(">I4s", 16, b"ftyp") + b"M4A \0\0\0\0"
+    mdat = struct.pack(">I4s", 8 + 4096, b"mdat") + b"\0" * 4096
+    path.write_bytes(ftyp + mdat + moov)  # moov after mdat, as YouTube's files often have
+
+
+def _mp3(frames: int, bitrate_idx: int = 6) -> bytes:
+    """MPEG-2 layer III, 24 kHz mono frames; index 6 = 48 kbit/s -> 144-byte frames."""
+    hdr = bytes([0xFF, 0xF3, (bitrate_idx << 4) | (1 << 2), 0xC4])
+    size = 72 * [0, 8, 16, 24, 32, 40, 48, 56, 64][bitrate_idx] * 1000 // 24000
+    return (hdr + b"\0" * (size - 4)) * frames
+
+
+def test_mp4_duration_reads_mvhd_v0_and_v1(tmp_path):
+    from hyt_worker.qc import mp4_duration
+    _m4a(tmp_path / "a.m4a", 95.5)
+    _m4a(tmp_path / "b.m4a", 3600.25, version=1)
+    (tmp_path / "c.m4a").write_bytes(b"not an mp4 at all")
+    assert mp4_duration(tmp_path / "a.m4a") == 95.5
+    assert mp4_duration(tmp_path / "b.m4a") == 3600.25
+    assert mp4_duration(tmp_path / "c.m4a") is None
+
+
+def test_quality_gate_requires_english_audio_and_captions(tmp_path):
+    import pytest
+    from hyt_worker.qc import QualityError, check_english
+    words = [Word("hi", t, t + 0.4) for t in range(0, 90, 3)]
+    with pytest.raises(QualityError, match="English audio is missing"):
+        check_english(tmp_path, 95.0, words)
+    _m4a(tmp_path / "en.m4a", 40.0)
+    with pytest.raises(QualityError, match="lasts 40 s"):
+        check_english(tmp_path, 95.0, words)
+    _m4a(tmp_path / "en.m4a", 94.0)
+    with pytest.raises(QualityError, match="no words"):
+        check_english(tmp_path, 95.0, [])
+    with pytest.raises(QualityError, match="stop at"):
+        check_english(tmp_path, 95.0, words[:3])
+    facts = check_english(tmp_path, 95.0, words)
+    assert facts["en_audio_s"] == 94.0 and facts["en_words"] == 30
+
+
+def test_tts_output_must_be_the_exact_cbr_mp3_the_player_seeks_in(tmp_path):
+    import pytest
+    from hyt_worker.qc import QualityError, check_tts
+    good = tmp_path / "zh_tts.mp3"
+    good.write_bytes(_mp3(100))  # 100 frames x 24 ms = 2.4 s
+    assert check_tts(good, [(0.0, 1.2), (1.2, 2.4)], 2, 48000)["zh_tts_s"] == 2.4
+    with pytest.raises(QualityError, match="ranges end"):
+        check_tts(good, [(0.0, 1.2), (1.2, 2.0)], 2, 48000)
+    with pytest.raises(QualityError, match="2 speech ranges for 3"):
+        check_tts(good, [(0.0, 1.2), (1.2, 2.4)], 3, 48000)
+    mixed = tmp_path / "mixed.mp3"
+    mixed.write_bytes(_mp3(10) + _mp3(10, bitrate_idx=8))
+    with pytest.raises(QualityError, match="changes bitrate"):
+        check_tts(mixed, [(0.0, 0.5)], 1, 48000)
+    tagged = tmp_path / "tagged.mp3"
+    tagged.write_bytes(b"ID3\x04\0\0\0\0\0\0" + _mp3(10))
+    with pytest.raises(QualityError, match="ID3"):
+        check_tts(tagged, [(0.0, 0.24)], 1, 48000)
+
+
+def _fake_youtube(monkeypatch, *, dub_offered, dub_fails=0, caps_offered=True, caps_fail=0):
+    """Patch download.py's YouTube calls; returns the call log."""
+    from hyt_worker import download
+    calls = {"probe": 0, "dub": 0, "caps": 0}
+    fmts = [{"format_id": "140", "ext": "m4a", "vcodec": "none", "acodec": "mp4a", "abr": 128,
+             "format_note": "original"},
+            {"format_id": "136", "ext": "mp4", "vcodec": "avc1.4d", "acodec": "none", "height": 480}]
+    if dub_offered:
+        fmts.append({"format_id": "140-zh", "ext": "m4a", "vcodec": "none", "acodec": "mp4a",
+                     "abr": 128, "language": "zh-Hans"})
+    info = {"id": "vid", "title": "T", "channel": "C", "duration": 95, "formats": fmts,
+            "automatic_captions": {"en-orig": [{}], **({"zh-Hans": [{}]} if caps_offered else {})},
+            "subtitles": {}}
+
+    def probe(url, js=None):
+        calls["probe"] += 1
+        return info
+
+    def fetch(url, fmt, dest, base):
+        if fmt["format_id"] == "140-zh":
+            calls["dub"] += 1
+            if calls["dub"] <= dub_fails:
+                raise download.DownloadError("HTTP Error 403")
+        dest.write_bytes(b"x")
+
+    def fetch_caption(url, lang, auto, dest, base, tries=3):
+        if lang == "zh-Hans":
+            calls["caps"] += 1
+            if calls["caps"] <= caps_fail:
+                return False
+        dest.write_text("{}")
+        return True
+
+    monkeypatch.setattr(download, "probe", probe)
+    monkeypatch.setattr(download, "_fetch", fetch)
+    monkeypatch.setattr(download, "_fetch_caption", fetch_caption)
+    monkeypatch.setattr(download, "ZH_RETRY_WAIT", 0)
+    return calls
+
+
+def test_chinese_dub_and_captions_are_tried_three_times_then_given_up(tmp_path, monkeypatch):
+    from hyt_worker.download import download_all
+    calls = _fake_youtube(monkeypatch, dub_offered=True, dub_fails=99, caps_offered=True, caps_fail=99)
+    (tmp_path / "thumb.jpg").write_bytes(b"j")
+    dl = download_all("u", tmp_path)
+    assert calls["dub"] == 3 and calls["caps"] == 3 and calls["probe"] == 3
+    assert not dl.has_zh_audio and "download failed" in dl.zh_audio_note and "(3 tries)" in dl.zh_audio_note
+    assert not dl.has_zh_captions and "(3 tries)" in dl.zh_captions_note
+
+
+def test_chinese_dub_that_works_on_the_second_try_is_used(tmp_path, monkeypatch):
+    from hyt_worker.download import download_all
+    calls = _fake_youtube(monkeypatch, dub_offered=True, dub_fails=1, caps_offered=True, caps_fail=0)
+    (tmp_path / "thumb.jpg").write_bytes(b"j")
+    dl = download_all("u", tmp_path)
+    assert calls["dub"] == 2 and calls["caps"] == 1
+    assert dl.has_zh_audio and dl.zh_audio_note == "" and dl.has_zh_captions
+
+
+def test_no_dub_offered_is_rechecked_three_times_then_tts(tmp_path, monkeypatch):
+    from hyt_worker.download import download_all
+    calls = _fake_youtube(monkeypatch, dub_offered=False, caps_offered=False)
+    (tmp_path / "thumb.jpg").write_bytes(b"j")
+    dl = download_all("u", tmp_path)
+    assert calls["probe"] == 3 and calls["dub"] == 0
+    assert dl.zh_audio_note == "YouTube offers no Chinese dub (3 tries)"
+    assert dl.zh_captions_note == "YouTube offers no Chinese captions (3 tries)"
+
+
+def test_english_captions_missing_still_fails_the_job(tmp_path, monkeypatch):
+    import pytest
+    from hyt_worker import download
+    _fake_youtube(monkeypatch, dub_offered=True)
+    monkeypatch.setattr(download, "_fetch_caption", lambda *a, **k: False)
+    with pytest.raises(download.DownloadError, match="no English captions"):
+        download.download_all("u", tmp_path)
+
+
+def test_build_package_without_dub_uses_edge_tts_and_records_why(tmp_path, monkeypatch):
+    import os
+    import pytest
+    from hyt_worker import pipeline, tts
+    from hyt_worker.download import Downloaded
+
+    nltk_dir = Path(os.environ.get("HYT_NLTK_DIR", Path(__file__).parent.parent / "nltk_data"))
+    if not (nltk_dir / "taggers").exists():
+        pytest.skip("NLTK data not downloaded (set HYT_NLTK_DIR)")
+    work = tmp_path / "w"
+    work.mkdir()
+    events = [{"tStartMs": i * 30000, "dDurationMs": 4000, "segs": [{"utf8": s}]}
+              for i, s in enumerate(["Hello there my friend.", "Markets collapsed overnight.",
+                                     "Investors were nervous."])]
+    (work / "en.json3").write_text(json.dumps({"events": events}))
+    _m4a(work / "en.m4a", 95.0)
+    monkeypatch.setattr(pipeline, "download_all", lambda *a, **k: Downloaded(
+        "vid", "T", "C", 95.0, has_zh_audio=False, en_caption_kind="manual", has_zh_captions=False,
+        zh_audio_note="YouTube offers no Chinese dub (3 tries)",
+        zh_captions_note="YouTube offers no Chinese captions (3 tries)"))
+
+    async def fake_synth(text, dest):
+        dest.write_bytes(_mp3(25))  # 0.6 s per chunk
+
+    monkeypatch.setattr(tts, "_synth", fake_synth)
+    pkg = pipeline.build_package("u", work, _Upper(), nltk_dir)
+    assert pkg["zh_audio"] == "tts" and pkg["files"]["zh"] == "zh_tts.mp3"
+    assert [s["tts"] for s in pkg["segments"]] == [[0.0, 0.6], [0.6, 1.2], [1.2, 1.8]]
+    assert pkg["checks"]["zh_audio"].startswith("edge-tts (YouTube offers no Chinese dub")
+    assert pkg["checks"]["zh_tts_voice"] == tts.VOICE == "zh-CN-YunyangNeural"
+    assert pkg["checks"]["zh_captions"].startswith("none (") and all(s["zh"] for s in pkg["segments"])
+
+
+def test_upgrade_rolls_back_when_the_new_versions_fail_the_self_test(tmp_path, monkeypatch):
+    from hyt_worker import upgrade
+    (tmp_path / "logs").mkdir()
+    state = {"edge-tts": "7.4.2", "httpx": "0.29.0"}
+    pip_calls = []
+
+    def fake_pip(python, *args, env, timeout=600):
+        pip_calls.append(args)
+        if args[0] == "install" and "--upgrade" in args:
+            state["edge-tts"] = "7.5.0"
+        elif args[0] == "install":  # rollback pins
+            for pin in args:
+                if "==" in pin:
+                    n, v = pin.split("==")
+                    state[n] = v
+        return upgrade.subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(upgrade, "_pip", fake_pip)
+    monkeypatch.setattr(upgrade, "_versions", lambda python, env: dict(state))
+    monkeypatch.setattr(upgrade, "_selftest", lambda python, env: (
+        {"tts": "fail: 64000 bit/s"} if state["edge-tts"] == "7.5.0" else {"tts": "ok", "translate": "ok"}))
+    rep = upgrade.ensure_latest(tmp_path, python="py", cooldown_days=2)
+    assert state["edge-tts"] == "7.4.2" and rep.ok and rep.changes == {}
+    assert "rolled back" in rep.alert and any("--uploaded-prior-to" in a for a in pip_calls[0])
+    assert (tmp_path / "logs" / "upgrades.log").read_text().count("\n") == 1
+
+
+def test_upgrade_reports_a_clean_upgrade_without_alert(tmp_path, monkeypatch):
+    from hyt_worker import upgrade
+    (tmp_path / "logs").mkdir()
+    state = {"edge-tts": "7.4.2"}
+
+    def fake_pip(python, *args, env, timeout=600):
+        if args[0] == "install":
+            state["edge-tts"] = "7.4.3"
+        return upgrade.subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(upgrade, "_pip", fake_pip)
+    monkeypatch.setattr(upgrade, "_versions", lambda python, env: dict(state))
+    monkeypatch.setattr(upgrade, "_selftest", lambda python, env: {"tts": "ok", "translate": "skipped: 429"})
+    rep = upgrade.ensure_latest(tmp_path, python="py", cooldown_days=0)
+    assert rep.ok and not rep.alert and rep.changes == {"edge-tts": ("7.4.2", "7.4.3")}
+    assert "upgraded edge-tts 7.4.2→7.4.3" in rep.summary()

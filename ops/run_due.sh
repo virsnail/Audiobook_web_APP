@@ -6,6 +6,8 @@
 # server was down is caught up the next day. Exit 0 = done; anything else = retried the next day,
 # at most 3 attempts, then left as failed for a person to look at. Every run is recorded in
 # logs/scheduled.log and appended to CHANGES.md; state lives in ops-state/ (not in git).
+# A failed run is e-mailed with its reason through the AR backend's SMTP settings
+# (backend/app/utils/alerts.py; author's rule Q20, 2026-12-09).
 #   ops/run_due.sh --status    show every task, its state and the last runner heartbeat
 set -u
 APP="$(cd "$(dirname "$0")/.." && pwd)"
@@ -59,7 +61,14 @@ for f in "$DUE"/*.sh; do
   else
     verdict="FAILED (exit $rc) - will retry tomorrow"
   fi
-  echo "$(now) END $slug: $verdict"
-  printf '\n## %s · Scheduled task `%s` — %s\n- Ran automatically by `ops/run_due.sh` (attempt %s); full output: `logs/%s`.\n%s\n' \
-    "$today" "$slug" "$verdict" "$attempt" "$(basename "$out")" "$summary" >> "$CHANGES"
+  mailed=""
+  if [ $rc -ne 0 ]; then
+    if { printf 'Scheduled task %s on the AR server: %s\n\nResult lines:\n%s\n\nLast 60 lines of %s:\n' \
+           "$slug" "$verdict" "$summary" "logs/$(basename "$out")"; tail -60 "$out"; } \
+       | sudo -n docker exec -i audiobook_backend python -m app.utils.alerts "Scheduled task failed: $slug" >/dev/null 2>&1
+    then mailed=" Failure e-mailed."; else mailed=" Failure e-mail could NOT be sent."; fi
+  fi
+  echo "$(now) END $slug: $verdict.$mailed"
+  printf '\n## %s · Scheduled task `%s` — %s\n- Ran automatically by `ops/run_due.sh` (attempt %s); full output: `logs/%s`.%s\n%s\n' \
+    "$today" "$slug" "$verdict" "$attempt" "$(basename "$out")" "$mailed" "$summary" >> "$CHANGES"
 done

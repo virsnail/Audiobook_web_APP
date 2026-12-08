@@ -14,11 +14,12 @@ of the result. Nothing waits on memory.｜凡是"以后要做"的事，当天就
 - Check: `ssh <vps> ~/apps/Audiobook_web_APP/ops/run_due.sh --status`. **Every new session on this
   project starts with this check**, and the Status column below is brought up to date.
 - Tasks that change the server run T01 + T02 before and after (`ops/due_lib.sh::server_tests`).
+- A failed run is e-mailed at once with its reason (Q20, 2026-12-09), via the backend's SMTP.
 
 ## Register｜登记
 | ID | Due (UTC) | Task｜任务 | Decided | Proof of success｜验证 | Status｜状态 |
 |---|---|---|---|---|---|
-| SCH-01 | 2026-12-16 | Delete rollback images `backend:pre-r04`, `frontend:pre-r04`, `frontend:pre-kit3`, `backend:pre-q15`｜删除回退镜像 (Q16) | 2026-12-09 | T01/T02 + AR health before and after; each tag removed or reported kept | ⏳ scheduled · dry run on the server 2026-12-09 ✅ (also under cron env) |
+| SCH-01 | 2026-12-16 | Delete rollback images `backend:pre-r04`, `frontend:pre-r04`, `frontend:pre-kit3`, `backend:pre-q15`, `backend:pre-q19`｜删除回退镜像 (Q16) | 2026-12-09 | T01/T02 + AR health before and after; each tag removed or reported kept | ⏳ scheduled · dry run on the server 2026-12-09 ✅ (also under cron env) |
 | SCH-02 | 2026-12-22 | Verify `?token=` media URLs are refused｜确认旧链接已停用 (Q15; the switch itself is `LEGACY_URL_TOKEN_UNTIL`, deployed 2026-12-09) | 2026-12-09 | chapter audio: `?token=` → 401, `?t=` ticket → 200/206 | ⏳ scheduled · rehearsed 2026-12-09: today `?token=` 206 (still on, as planned) |
 | SCH-03 | after SCH-02 passes | Remove the dead legacy-token code (backend backlog G-03)｜删除旧链接兼容代码 | 2026-12-09 | code change, needs a session: tests + deploy | ⏳ waits for SCH-02 |
 

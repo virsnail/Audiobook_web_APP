@@ -13,6 +13,7 @@ from .download import Downloaded, download_all
 from .keywords import KeywordPicker
 from .segment import chunk_bounds, chunk_text, group_chunks, split_sentences
 from .llm import LlmLesson
+from .qc import check_english, check_tts
 from .translate import Translator
 
 log = logging.getLogger(__name__)
@@ -62,10 +63,9 @@ def build_package(
 
     progress("segmenting", "Splitting captions into meaning chunks｜按语义切分字幕")
     words = parse_json3(work / "en.json3")
-    if not words:
-        raise RuntimeError("English captions contain no words")
+    duration = dl.duration or (words[-1].end if words else 0.0)
+    checks = check_english(work, duration, words)  # Q19: no usable English audio/captions -> job fails
     chunks = group_chunks(split_sentences(words))
-    duration = dl.duration or chunks[-1].end
     bounds = chunk_bounds(chunks, duration)
     en_texts = [chunk_text(c) for c in chunks]
 
@@ -101,10 +101,15 @@ def build_package(
 
     tts_offsets = None
     if not dl.has_zh_audio:
-        progress("tts", "No Chinese dub: generating Chinese speech｜无中文配音，生成中文语音")
-        from .tts import synthesize
+        progress("tts", f"No Chinese dub ({dl.zh_audio_note}): generating Chinese speech"
+                        f"｜无中文配音，用 Edge-TTS 生成中文语音")
+        from .tts import BITRATE, VOICE, synthesize
 
         tts_offsets = synthesize(zh_texts, work)
+        checks |= check_tts(work / "zh_tts.mp3", tts_offsets, len(chunks), BITRATE)
+        checks["zh_tts_voice"] = VOICE
+    checks["zh_audio"] = "youtube dub" if dl.has_zh_audio else f"edge-tts ({dl.zh_audio_note})"
+    checks["zh_captions"] = "youtube" if dl.has_zh_captions else f"none ({dl.zh_captions_note})"
 
     segments = []
     for i, c in enumerate(chunks):
@@ -141,6 +146,7 @@ def build_package(
         "translator": "+".join(reversed(names)),
         "zh_audio": "dub" if dl.has_zh_audio else "tts",
         "en_captions": dl.en_caption_kind,
+        "checks": checks,
         "files": files,
         "segments": segments,
     }

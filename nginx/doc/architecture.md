@@ -30,6 +30,7 @@
 | 状态 | `ops-state/`（不进 git）：`<slug>.done/.failed/.attempts`、`heartbeat` |
 | 记录 | `logs/scheduled.log`、`logs/scheduled-<slug>-<n>.log`、`CHANGES.md` |
 | 查看 | `ops/run_due.sh --status` |
+| 失败告警 | 任务失败（每次重试前都会）发邮件：`sudo -n docker exec -i audiobook_backend python -m app.utils.alerts`，正文含 `RESULT`/`CHECK` 行和最后 60 行输出；是否发出写进日志和 `CHANGES.md`（Q20，2026-12-09） |
 | 登记表 | `ops/SCHEDULED.md` |
 
 ## Deploy｜部署（VPS，每一步都不能省）

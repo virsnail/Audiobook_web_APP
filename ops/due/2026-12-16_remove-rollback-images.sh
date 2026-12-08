@@ -3,7 +3,7 @@
 # any container (running or stopped) still uses is left alone. DRY_RUN=1 changes nothing.
 set -u
 . "$APP/ops/due_lib.sh"
-TAGS="audiobook_web_app-backend:pre-r04 audiobook_web_app-frontend:pre-r04 audiobook_web_app-frontend:pre-kit3 audiobook_web_app-backend:pre-q15"
+TAGS="audiobook_web_app-backend:pre-r04 audiobook_web_app-frontend:pre-r04 audiobook_web_app-frontend:pre-kit3 audiobook_web_app-backend:pre-q15 audiobook_web_app-backend:pre-q19"
 
 server_tests before || { echo "RESULT stopped: server tests failed BEFORE touching anything"; exit 1; }
 ar_health || { echo "RESULT stopped: AR site unhealthy before the change"; exit 1; }

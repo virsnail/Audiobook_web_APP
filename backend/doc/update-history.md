@@ -11,6 +11,12 @@ Derived from `git log -- backend/`.｜由 git 历史整理。
 ## Era 3 — tags｜标签（2026-04-09 → 05-19）
 `9502a3d` 书籍标签（每用户命名空间）；`3491733` 删书时先删 book_tags；`fc65de3` 上传上限 1.67 GB。原因未知 — 待作者确认：为什么上传上限是 1717M 这个值。
 
+## Era 7 — failure alerts by e-mail (2026-12-09)
+- **What**：Q20（作者 2026-12-09："失败就给我发邮件，写明失败的原因"）。新增 `app/utils/alerts.py`、`ALERT_EMAIL` 配置、worker 接口 `POST /api/hyt/worker/alert`（K-01）；`hyt.py::_mark_failed` 在任务最终失败时发邮件。
+- **Fixed on the way｜顺带修复**：服务器 `.env` 的 `SMTP_FROM` 填的是显示名（不是邮箱地址），旧代码把它当地址放进 `From: <…>`，邮件头不合法。`email.py::from_header` 现在：`SMTP_FROM` 含 `@` 就当地址，否则当显示名、地址用 `SMTP_USER`。`send_email` 现在返回是否发送成功（原来总是 None）。
+- **Why only the final failure｜为什么只在最终失败时发**：可重试的失败多数会自己恢复（限流、网络），每次都发会把真正需要处理的邮件淹没。
+- **Verify**：单元测试 19 个（新增 3 个：发件人头、收件人与去重、最终失败邮件内容）。
+
 ## Era 6 — legacy URL token cut-off (2026-12-09)
 - **What**：Q15（作者 2026-12-09 批准）：`?token=<登录 JWT>` 的媒体链接只在 `LEGACY_URL_TOKEN_UNTIL`（默认 2026-12-22，UTC）之前接受，之后等同于没带凭据。三处入口共用 `deps.py::legacy_url_token`；EPUB iframe 用的 Cookie 不受影响。每次使用都记一条 warning，可以对照真实流量。
 - **Why a date switch**：今天部署、今天测完，到期不需要再部署；到期验证由定时任务 SCH-02 自动完成（见 `ops/SCHEDULED.md`）。

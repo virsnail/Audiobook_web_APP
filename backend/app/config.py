@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     
     # 管理员
     ADMIN_EMAIL: str = ""
+    # Where failure alerts go (failed HearYoutube jobs, worker problems, failed scheduled tasks);
+    # empty = ADMIN_EMAIL. Author's rule Q20, 2026-12-09.
+    ALERT_EMAIL: str = ""
     ADMIN_PASSWORD: str = ""
     
     # HearYoutube (home worker pulls jobs; see docs/contracts.md)

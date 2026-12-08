@@ -21,6 +21,7 @@
 | HearYoutube media | `X-Accel-Redirect` 交给 nginx 发文件 | 视频几百 MB：Python 逐块转发慢且占 worker；nginx 原生支持 Range |
 | HearYoutube upload | 分块 PUT（≤16 MiB）+ sha256 校验 + `.upload/*.part` 原子改名 | 宿主机 nginx 单请求 20 MB 上限；可续传；完成前不暴露半成品 |
 | Job queue | 一张表 `hyt_jobs` + `SELECT … FOR UPDATE SKIP LOCKED` | 只有一个工作机，不需要消息队列 |
+| Alerts｜告警 | `app/utils/alerts.py`：复用站点 SMTP（`app/utils/email.py`）发给 `ALERT_EMAIL`（空 = `ADMIN_EMAIL`）；同一主题 6 小时内只发一次；请求里用 `alert_later` 不阻塞响应；也可命令行调用（`python -m app.utils.alerts "主题" < 正文`，供 `ops/run_due.sh` 用） | 作者要求失败就发邮件、写明原因（Q20，2026-12-09）；SMTP 已有，不引入新服务 |
 
 ## HearYoutube data model｜数据模型
 - 每个视频 = 一行 `books`（`book_type="hyt"`, `is_public=true`, `processing_status` processing→ready/failed）+ 一行 `hyt_jobs`（`book_id` 唯一，删书级联删除）。
@@ -28,6 +29,8 @@
 - 存储：提交时检查 `media/books/hyt` 总量 < 上限，且磁盘剩余 ≥ 20 GB；上传每块都检查磁盘剩余。
 
 ## Failure model｜故障模型
+- 任务最终失败（`fail` 不再重试，或 `claim` 发现尝试次数用完）：`_mark_failed` 发告警邮件，含原因、视频链接、尝试次数、提交时间。中途的可重试失败不发。
+- SMTP 不可用：告警只写日志（`alert NOT sent`），不影响任务状态。
 - Worker 不在线：任务停在 `queued`，不影响其他功能。
 - 上传中断：`.part` 文件保留，worker 续传；`complete` 校验大小与 sha256，不符则 409。
 - 处理中删书：目录和 job 被删，worker 的下一次调用得到 404，任务结束。

@@ -8,6 +8,11 @@ Output files (names are part of the contract with the backend, see docs/contract
   zh.json3    YouTube's Chinese captions, if YouTube serves them (often HTTP 429: optional)
   thumb.jpg   thumbnail
 
+English audio and captions are mandatory (the job fails without them). Chinese dub and Chinese
+captions are tried ZH_TRIES times, re-reading the video's format list between tries; when they
+still cannot be had the pipeline uses Edge-TTS speech and machine translation instead
+(author's rule Q19, 2026-12-09). Downloaded.zh_audio_note / zh_captions_note say why.
+
 Streams are stored exactly as YouTube serves them: no re-encoding, cutting or remuxing
 (red line RL1: media files are never altered; all repetition is player logic).
 """
@@ -26,6 +31,8 @@ from yt_dlp.utils import DownloadError as YtDlpError
 log = logging.getLogger(__name__)
 
 ZH_LANGS = ("zh-Hans", "zh-CN", "zh")
+ZH_TRIES = 3
+ZH_RETRY_WAIT = 20  # seconds x attempt number; YouTube answers 429 to quick repeats
 
 
 @dataclass(slots=True)
@@ -37,6 +44,8 @@ class Downloaded:
     has_zh_audio: bool
     en_caption_kind: str  # "asr" | "manual"
     has_zh_captions: bool
+    zh_audio_note: str = ""  # why there is no Chinese dub (empty when there is one)
+    zh_captions_note: str = ""
 
 
 class DownloadError(RuntimeError):
@@ -121,8 +130,68 @@ def _fetch_caption(url: str, lang: str, auto: bool, dest: Path, base: dict, trie
         if got.exists() and got.stat().st_size > 0:
             got.replace(dest)
             return True
-        time.sleep(20 * (attempt + 1))  # YouTube answers 429 to quick repeats
+        if attempt + 1 < tries:
+            time.sleep(20 * (attempt + 1))  # YouTube answers 429 to quick repeats
     return False
+
+
+def _zh_caption_choice(info: dict) -> tuple[str, bool] | None:
+    """(language, is_automatic) of the Chinese captions to fetch: manual first, then YouTube's
+    machine translation of the English captions."""
+    manual = [k for k in (info.get("subtitles") or {}) if k in ZH_LANGS or k.startswith("zh-Hans")]
+    if manual:
+        return manual[0], False
+    if "zh-Hans" in (info.get("automatic_captions") or {}):
+        return "zh-Hans", True
+    return None
+
+
+def _ok(p: Path) -> bool:
+    return p.exists() and p.stat().st_size > 0
+
+
+def _zh_extras(url: str, out: Path, info: dict, base: dict, js_runtimes: dict | None) -> tuple[str, str]:
+    """Try YouTube's Chinese dub and captions ZH_TRIES times; return why each is missing."""
+    audio, caps = out / "zh.m4a", out / "zh.json3"
+    audio_note = caps_note = ""
+    for attempt in range(1, ZH_TRIES + 1):
+        need_audio, need_caps = not _ok(audio), not _ok(caps)
+        if not (need_audio or need_caps):
+            break
+        if attempt > 1:
+            time.sleep(ZH_RETRY_WAIT * (attempt - 1))
+            try:
+                info = probe(url, js_runtimes)
+            except Exception as e:  # noqa: BLE001 - this try is used up; the next one probes again
+                log.warning("Chinese extras try %d: probe failed: %s", attempt, e)
+                continue
+        if need_audio:
+            fmt = _pick_audio(info.get("formats") or [], want_zh=True)
+            if not fmt:
+                audio_note = "YouTube offers no Chinese dub"
+            else:
+                try:
+                    log.info("downloading Chinese dub %s (try %d)", fmt["format_id"], attempt)
+                    _fetch(url, fmt, audio, base)
+                    audio_note = ""
+                except Exception as e:  # noqa: BLE001 - the dub is optional: try again, then TTS
+                    audio_note = f"Chinese dub download failed: {str(e)[:200]}"
+                    for p in out.glob("zh.part-dl*"):
+                        p.unlink(missing_ok=True)
+        if need_caps:
+            choice = _zh_caption_choice(info)
+            if not choice:
+                caps_note = "YouTube offers no Chinese captions"
+            elif _fetch_caption(url, choice[0], choice[1], caps, base, tries=1):
+                caps_note = ""
+            else:
+                caps_note = "Chinese captions download failed (YouTube often answers 429)"
+        log.info("Chinese extras try %d/%d: dub %s, captions %s", attempt, ZH_TRIES,
+                 "ok" if _ok(audio) else audio_note, "ok" if _ok(caps) else caps_note)
+    unread = "could not read the video's formats"
+    audio_note = "" if _ok(audio) else f"{audio_note or unread} ({ZH_TRIES} tries)"
+    caps_note = "" if _ok(caps) else f"{caps_note or unread} ({ZH_TRIES} tries)"
+    return audio_note, caps_note
 
 
 def probe(url: str, js_runtimes: dict | None = None) -> dict:  # type: ignore[return]
@@ -143,14 +212,10 @@ def download_all(url: str, out: Path, max_height: int = 480, js_runtimes: dict |
 
     video = _pick_video(formats, max_height)
     en_audio = _pick_audio(formats, want_zh=False)
-    zh_audio = _pick_audio(formats, want_zh=True)
     if not video or not en_audio:
         raise DownloadError("no suitable H.264 video or English m4a audio stream")
 
-    jobs = [(video, out / "video.mp4"), (en_audio, out / "en.m4a")]
-    if zh_audio:
-        jobs.append((zh_audio, out / "zh.m4a"))
-    for fmt, dest in jobs:
+    for fmt, dest in [(video, out / "video.mp4"), (en_audio, out / "en.m4a")]:
         if dest.exists() and dest.stat().st_size > 0:
             continue  # resumed job
         log.info("downloading %s -> %s", fmt["format_id"], dest.name)
@@ -176,14 +241,7 @@ def download_all(url: str, out: Path, max_height: int = 480, js_runtimes: dict |
     if not en_kind:
         raise DownloadError("no English captions")
 
-    zh_cap = out / "zh.json3"
-    has_zh_caps = zh_cap.exists()
-    if not has_zh_caps:
-        manual_zh = [k for k in manual_caps if k in ZH_LANGS or k.startswith("zh-Hans")]
-        if manual_zh:
-            has_zh_caps = _fetch_caption(url, manual_zh[0], False, zh_cap, base, tries=2)
-        elif "zh-Hans" in auto_caps:
-            has_zh_caps = _fetch_caption(url, "zh-Hans", True, zh_cap, base, tries=2)
+    zh_audio_note, zh_caps_note = _zh_extras(url, out, info, base, js_runtimes)
 
     thumb = out / "thumb.jpg"
     if not thumb.exists():
@@ -208,7 +266,9 @@ def download_all(url: str, out: Path, max_height: int = 480, js_runtimes: dict |
         title=info.get("title") or info["id"],
         channel=info.get("channel") or info.get("uploader") or "",
         duration=float(info.get("duration") or 0),
-        has_zh_audio=(out / "zh.m4a").exists(),
+        has_zh_audio=_ok(out / "zh.m4a"),
         en_caption_kind=en_kind,
-        has_zh_captions=has_zh_caps,
+        has_zh_captions=_ok(out / "zh.json3"),
+        zh_audio_note=zh_audio_note,
+        zh_captions_note=zh_caps_note,
     )

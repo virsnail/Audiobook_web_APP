@@ -38,6 +38,7 @@ services:
       - SMTP_PASSWORD=${SMTP_PASSWORD}
       - SMTP_FROM=${SMTP_FROM}
       - ADMIN_EMAIL=${ADMIN_EMAIL}
+      - ALERT_EMAIL=${ALERT_EMAIL:-}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD}
       # HearYoutube: token shared with the home worker (empty = worker API off)
       - HYT_WORKER_TOKEN=${HYT_WORKER_TOKEN:-}

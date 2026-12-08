@@ -33,6 +33,7 @@ from app.models.tag import BookTag, Tag
 from app.models.user import User
 from app.routers.books import _ensure_book_access
 from app.utils import media_ticket as media_ticket_lib
+from app.utils.alerts import alert_later
 from app.utils.deps import get_current_user
 
 router = APIRouter()
@@ -444,6 +445,27 @@ async def _mark_failed(db: AsyncSession, job: HytJob, error: str) -> None:
     book = await db.get(Book, job.book_id)
     if book:
         book.processing_status, book.processing_error = "failed", error[:2000]
+    # Q20: the final failure (not a retry) is e-mailed with its reason.
+    title = book.title if book else job.video_id
+    alert_later(f"HearYoutube job failed: {title}", (
+        f"Reason｜原因:\n{error}\n\n"
+        f"Video｜视频: {job.url}\n"
+        f"Attempts｜尝试次数: {job.attempts}/{MAX_ATTEMPTS}\n"
+        f"Submitted｜提交时间: {job.created_at or datetime.utcnow():%Y-%m-%d %H:%M} UTC\n"
+        f"Job id: {job.id}\n\n"
+        "To try again, submit the same URL on the HearYoutube page.｜重新提交同一个链接即可再试。"))
+
+
+class AlertBody(BaseModel):
+    subject: str = Field(..., min_length=1, max_length=200)
+    detail: str = Field("", max_length=4000)
+
+
+@worker_router.post("/alert", dependencies=[Depends(require_worker)])
+async def worker_alert(body: AlertBody):
+    """The home worker reports a problem that is not a job failure (e.g. a package self-test)."""
+    alert_later(body.subject, body.detail)
+    return {"ok": True}
 
 
 @worker_router.post("/jobs/{job_id}/fail", dependencies=[Depends(require_worker)])

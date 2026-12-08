@@ -2,6 +2,10 @@
 
   hyt-worker run              claim queued jobs from the AR backend and process them (cron)
   hyt-worker local URL DIR    build a package into DIR without the backend (testing)
+  hyt-worker job JSON         process one claimed job (run by `run` in a fresh interpreter)
+
+Before each job `run` upgrades the translation and Edge-TTS packages and self-tests them
+(upgrade.py), then runs the job in a child process so it uses the versions now on disk.
 
 Configuration comes from environment variables, optionally loaded from `.env` next to
 pyproject.toml (see .env.example). The worker token is never logged.
@@ -11,9 +15,11 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import json
 import logging
 import os
 import shutil
+import subprocess
 import sys
 import time
 import traceback
@@ -24,6 +30,7 @@ from .api import ApiClient
 from .download import DownloadError
 from .pipeline import build_package, upload_files
 from .llm import LlmLesson
+from .qc import QualityError
 from .translate import DEFAULT_SPEC, CachedTranslator, RateLimited, make_translator
 
 def _app_dir() -> Path:
@@ -141,6 +148,9 @@ def process_job(api: ApiClient, job: dict, cfg: dict) -> None:
         msg = str(e)
         # A bot check means YouTube now blocks this connection too: retrying will not help (RL2).
         api.fail(job_id, msg, retryable="confirm you" not in msg)
+    except QualityError as e:  # Q19: English audio/captions unusable; retried, then e-mailed
+        log.error("job %s failed the quality check: %s", job_id, e)
+        api.fail(job_id, f"Quality check failed｜质检不通过: {e}", retryable=True)
     except Exception as e:  # noqa: BLE001 - report every failure to the backend, then go on
         log.error("job %s failed: %s\n%s", job_id, e, traceback.format_exc())
         api.fail(job_id, f"{type(e).__name__}: {e}", retryable=True)
@@ -164,7 +174,32 @@ def cmd_run() -> int:
         job = api.claim()
         if not job:
             break
-        process_job(api, job, cfg)
+        prepare(api, job["job_id"])
+        rc = subprocess.run([sys.executable, "-m", "hyt_worker.main", "job", json.dumps(job)]).returncode
+        if rc != 0:  # the child reports its own failures; a non-zero exit means it died first
+            logging.error("job %s: worker process exited %s", job["job_id"], rc)
+            api.fail(job["job_id"], f"Worker process exited with code {rc}｜工作进程异常退出", retryable=True)
+    return 0
+
+
+def prepare(api: ApiClient, job_id: str) -> None:
+    """Upgrade and self-test the translation/Edge-TTS packages; tell the job page and, on
+    trouble, the admin by e-mail. Never stops the job."""
+    from .upgrade import ensure_latest
+
+    api.progress(job_id, "preparing", "Checking translation and TTS packages｜检查翻译和语音依赖")
+    rep = ensure_latest(ROOT)
+    api.progress(job_id, "preparing", rep.summary())
+    if rep.alert:
+        api.alert("HearYoutube worker: package self-test problem", rep.alert)
+
+
+def cmd_job(job_json: str) -> int:
+    base, token = os.environ.get("HYT_API_BASE"), os.environ.get("HYT_WORKER_TOKEN")
+    if not base or not token:
+        logging.error("HYT_API_BASE and HYT_WORKER_TOKEN must be set (.env)")
+        return 2
+    process_job(ApiClient(base, token), json.loads(job_json), _settings())
     return 0
 
 
@@ -201,8 +236,12 @@ def main() -> None:
     lp = sub.add_parser("local")
     lp.add_argument("url")
     lp.add_argument("out")
+    jp = sub.add_parser("job")
+    jp.add_argument("job_json")
     a = p.parse_args()
-    sys.exit(cmd_run() if a.cmd == "run" else cmd_local(a.url, a.out))
+    if a.cmd == "run":
+        sys.exit(cmd_run())
+    sys.exit(cmd_job(a.job_json) if a.cmd == "job" else cmd_local(a.url, a.out))
 
 
 if __name__ == "__main__":

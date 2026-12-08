@@ -86,3 +86,54 @@ def test_legacy_url_token_is_honoured_only_before_the_cut_off(monkeypatch):
     assert legacy_url_token("jwt", after) is None
     assert legacy_url_token(None, before) is None
     assert legacy_url_token("", before) is None
+
+
+def test_from_header_always_carries_an_address(monkeypatch):
+    from app.utils import email
+    monkeypatch.setattr(email.settings, "SMTP_USER", "sender@example.com")
+    monkeypatch.setattr(email.settings, "SMTP_FROM", "AudioBook Reader APP")  # a name, as on the server
+    assert email.from_header() == "AudioBook Reader APP <sender@example.com>"
+    monkeypatch.setattr(email.settings, "SMTP_FROM", "noreply@example.com")
+    assert email.from_header().endswith("<noreply@example.com>")
+
+
+@pytest.mark.asyncio
+async def test_alerts_go_to_alert_email_and_repeats_are_suppressed(monkeypatch):
+    from app.utils import alerts
+    sent = []
+
+    async def fake_send(to, subject, body, is_html=False):
+        sent.append((to, subject, body))
+        return True
+
+    monkeypatch.setattr(alerts, "send_email", fake_send)
+    monkeypatch.setattr(alerts, "_last_sent", {})
+    monkeypatch.setattr(alerts.settings, "ADMIN_EMAIL", "admin@example.com")
+    monkeypatch.setattr(alerts.settings, "ALERT_EMAIL", "")
+    assert await alerts.send_alert("job failed: X", "Reason: no English captions")
+    assert sent[0][0] == "admin@example.com" and "job failed: X" in sent[0][1] and "no English captions" in sent[0][2]
+    assert not await alerts.send_alert("job failed: X", "again")  # same subject within QUIET_HOURS
+    monkeypatch.setattr(alerts.settings, "ALERT_EMAIL", "ops@example.com")
+    assert await alerts.send_alert("job failed: Y", "other")
+    assert sent[-1][0] == "ops@example.com" and len(sent) == 2
+    assert await alerts.send_alert("job failed: X", "forced", dedupe=False)  # the ops runner's CLI path
+
+
+@pytest.mark.asyncio
+async def test_final_job_failure_sends_an_alert_with_the_reason(monkeypatch):
+    import uuid
+    from datetime import datetime
+    from app.routers import hyt
+    calls = []
+    monkeypatch.setattr(hyt, "alert_later", lambda subject, body: calls.append((subject, body)))
+
+    class Db:
+        async def get(self, model, key):
+            return None
+
+    job = hyt.HytJob(id=uuid.uuid4(), url="https://youtu.be/abcdefghijk", video_id="abcdefghijk",
+                     book_id=uuid.uuid4(), attempts=3, created_at=datetime(2026, 12, 9, 1, 2))
+    await hyt._mark_failed(Db(), job, "Quality check failed｜质检不通过: English audio is missing")
+    assert job.status == "failed"
+    subject, body = calls[0]
+    assert "abcdefghijk" in subject and "English audio is missing" in body and "3/3" in body

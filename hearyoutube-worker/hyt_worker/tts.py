@@ -11,13 +11,16 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from pathlib import Path
 
 import edge_tts
 
 log = logging.getLogger(__name__)
 
-VOICE = "zh-CN-XiaoxiaoNeural"
+# The AR site's own Edge-TTS voice (backend/app/utils/tts_utils.py::TTSConfig.VOICE), so a video
+# without a Chinese dub sounds like the site's audiobooks (author's rule Q19, 2026-12-09).
+VOICE = os.environ.get("HYT_TTS_VOICE", "zh-CN-YunyangNeural")
 BITRATE = 48_000  # edge-tts default output: audio-24khz-48kbitrate-mono-mp3 (CBR)
 
 

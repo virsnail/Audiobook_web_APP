@@ -28,4 +28,7 @@ Run｜运行：`docker compose exec backend python -m pytest -q tests`。Manual 
 | A-07 | 媒体票据 | 换书 / 过期 / 伪造 / 旧 `?token=` | 401 / 401 / 401 / 422 | `hyt.py::check_ticket` | `test_media_ticket_scoped_to_book_and_time` + manual（2026-12-08） |
 | A-08 | 旧书媒体票据 | 章节音频/封面：票据、旧 token、伪造、无凭据 | 200 / 200 / 401 / 401 | `deps.py::get_current_user_token_or_query` | `test_general_media_ticket_scope_and_expiry` + manual（2026-12-08） |
 | A-09 | 限流不耗尝试次数 | 连续 5 次 `rate_limited` | 仍 `queued`、stage `waiting`、attempts 不增加、等待期内 claim 返回 204 | `hyt.py::fail` | manual（2026-12-08） |
+| A-10 | 任务最终失败发邮件 | 第 3 次失败 | 状态 failed；邮件主题含视频，正文含原因和 "3/3" | `hyt.py::_mark_failed` → `alerts.py::alert_later` | `test_final_job_failure_sends_an_alert_with_the_reason`；线上真实邮件见 update-history Era 7 |
+| A-11 | 告警去重 | 同一主题 6 小时内两次 | 只发第一次；命令行调用不去重 | `alerts.py::send_alert` | `test_alerts_go_to_alert_email_and_repeats_are_suppressed` |
+| A-12 | 发件人只写了名字 | `SMTP_FROM=AudioBook Reader APP` | `From: AudioBook Reader APP <SMTP_USER>` | `email.py::from_header` | `test_from_header_always_carries_an_address` |
 | A-06 | 无进度时读进度 | 新书 | 200 默认值（以前 500） | `books.py::get_progress` | manual |

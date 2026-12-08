@@ -26,6 +26,11 @@ Run｜运行：`uv sync && .venv/bin/python -m pytest -q`（`tests/test_worker.p
 | C-20 | 429 不绕开 | dict 返回 429 | 不再请求 gtx，抛 RateLimited；其他服务商仍可用 | `translate.py::FallbackTranslator` | `test_a_google_429_skips_the_other_google_endpoint_but_not_other_providers` |
 | C-21 | dict 改版 | 返回非数组 | 换到 gtx | `GoogleDictTranslator._post` | `test_a_broken_dict_endpoint_falls_back_to_gtx` |
 | C-12 | 端到端上传 | 本地 docker 栈 | 服务器文件 sha256 与原件相同（RL1） | `api.py` + backend | manual（2026-12-08 通过） |
+| C-22 | MP4 时长 | mvhd v0、v1、moov 在 mdat 之后、非 MP4 | 95.5 s、3600.25 s、None | `qc.py::mp4_duration` | `test_mp4_duration_reads_mvhd_v0_and_v1` |
+| C-23 | 中文配音第二次才成功 | 第 1 次 403 | 用 YouTube 配音，不走 TTS | `download.py::_zh_extras` | `test_chinese_dub_that_works_on_the_second_try_is_used` |
+| C-24 | 无配音 → TTS | YouTube 不提供配音 | Yunyang 生成 zh_tts.mp3；每段 `tts` 区间首尾相接；`checks` 写明原因；每段都有中文 | `pipeline.py::build_package`、`qc.py::check_tts` | `test_build_package_without_dub_uses_edge_tts_and_records_why`（需要 NLTK 数据）；真实视频见 C-26 |
+| C-25 | 依赖升级成功 | 有新版本、自检通过 | 进度消息写明升级了什么，不发告警 | `upgrade.py::ensure_latest` | `test_upgrade_reports_a_clean_upgrade_without_alert`；真实 PyPI 演练（2026-12-09） |
+| C-26 | 真实短视频端到端（无配音） | BBC 6 Minute English `pjFlVc-EDzc` | 质检通过；中文配音/字幕各试 3 次；TTS 文件逐帧合格 | 全流程 | manual（见 update-history Era 2） |
 
 ## Abnormal｜异常
 | ID | Name | Input | Expected | Mechanism | Test |
@@ -34,4 +39,9 @@ Run｜运行：`uv sync && .venv/bin/python -m pytest -q`（`tests/test_worker.p
 | A-02 | 上传中断 | 第 N 块失败 | 下次从服务器已有字节续传 | `api.py::upload` 409 分支 | not automated |
 | A-03 | 两个 cron 重叠 | 上一轮未结束 | 第二轮立即退出 | `main.py::cmd_run` flock | not automated |
 | A-04 | 视频无中文配音 | — | 生成 zh_tts.mp3 与每段 `tts` 区间（CBR，区间终点 = 文件时长） | `tts.py::synthesize` | manual（2026-12-08：3 段，7.44 s = ffprobe） |
+| A-06 | 英文音频或字幕不合格 | 缺 en.m4a / 时长只有 40 s / 字幕为空 / 字幕停在 10 % | `QualityError`，任务失败并写明原因 | `qc.py::check_english` | `test_quality_gate_requires_english_audio_and_captions` |
+| A-07 | 英文字幕下载不到 | — | `DownloadError("no English captions")` | `download.py::download_all` | `test_english_captions_missing_still_fails_the_job` |
+| A-08 | 中文配音、字幕 3 次都失败 | 下载一直失败 | 各试 3 次（每次重新读格式），之后走 TTS/机器翻译，原因带"(3 tries)" | `download.py::_zh_extras` | `test_chinese_dub_and_captions_are_tried_three_times_then_given_up`、`test_no_dub_offered_is_rechecked_three_times_then_tts` |
+| A-09 | TTS 输出格式变了 | 码率中途改变 / 带 ID3 / 区间对不上文件时长 | `QualityError`，不交出播放器会跳错位置的包 | `qc.py::check_tts`、`mp3_format` | `test_tts_output_must_be_the_exact_cbr_mp3_the_player_seeks_in` |
+| A-10 | 新版本依赖自检失败 | edge-tts 新版输出不对 | 先试最新发布，仍失败就回滚到原版本，发告警邮件，任务照常继续 | `upgrade.py::ensure_latest` | `test_upgrade_rolls_back_when_the_new_versions_fail_the_self_test`；真实 pip 回滚演练（2026-12-09） |
 | A-05 | 谷歌静默返回空译文 | HTTP 200、条数对，但整批是 "" | 同一接口重试（20 s、40 s），仍空则换下一个接口；空译文不进缓存；有段落仍未翻译时任务失败、稍后重试，绝不交出带空洞的包 | `translate.py::_blanks`、`FallbackTranslator`、`CachedTranslator`、`pipeline.py::build_package` | `tests/test_worker.py` 5 个 `empty` 测试（2026-12-09 生产事故复现） |
