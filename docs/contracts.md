@@ -13,7 +13,7 @@ Changing a contract needs a proposal first (root `CLAUDE.md`).｜组件之间的
 | `POST /jobs/{id}/progress` | `{stage ≤30, message ≤500}` | `{ok}`（同时是心跳 heartbeat） |
 | `PUT /jobs/{id}/files/{name}?offset=N` | 原始字节 raw bytes ≤ 16 MiB（worker 用 8 MiB） | `200 {size}`；`409 {size}` = 服务器已有 size 字节，从那里续传 |
 | `POST /jobs/{id}/complete` | `{files:{name:{size,sha256}}, title, channel, duration, segments, zh_audio}` | `{ok}`；`409` 大小/校验不符（该文件需重传） |
-| `POST /jobs/{id}/fail` | `{error ≤2000, retryable}` | `{ok}` |
+| `POST /jobs/{id}/fail` | `{error ≤2000, retryable, rate_limited?: bool, retry_after?: 60–86400 s}` | `{ok}`；`rate_limited` → 状态 `queued`、stage `waiting`、`not_before = now + retry_after`（默认 3 h），**不计入尝试次数**；任务创建超过 3 天后按普通失败处理 |
 
 - **Job states｜状态**：`queued → processing → done | failed`。`processing` 超过 30 分钟无心跳会被重新领取；最多 3 次尝试；可重试失败按 `10 × attempts` 分钟退避（`not_before`）。
 - **File names｜文件名白名单**：`video.mp4, en.m4a, zh.m4a, zh_tts.mp3, thumb.jpg, en.json3, zh.json3, segments.json`。`segments.json` 最后移入目录（完成标志）。
@@ -36,7 +36,7 @@ Changing a contract needs a proposal first (root `CLAUDE.md`).｜组件之间的
 
 ```json
 {"schema": 1, "video_id": "…", "source_url": "…", "title": "…", "channel": "…", "duration": 7379.0,
- "created_at": "ISO-8601 UTC", "translator": "google-gtx+translators-bing+translators-alibaba",
+ "created_at": "ISO-8601 UTC", "translator": "llm:<model>+google-gtx+translators-bing+translators-alibaba",
  "zh_audio": "dub | tts", "en_captions": "asr | manual",
  "files": {"video": "video.mp4", "en": "en.m4a", "zh": "zh.m4a | zh_tts.mp3", "thumb": "thumb.jpg|null",
            "captions_en": "en.json3", "captions_zh": "zh.json3|null"},
@@ -54,6 +54,7 @@ Changing a contract needs a proposal first (root `CLAUDE.md`).｜组件之间的
 - `GET /api/hyt/jobs` → `{jobs[≤50], storage{used_bytes, cap_bytes, disk_free_bytes, min_disk_free_bytes}}`
 - `POST /api/hyt/jobs/{job_id}/retry`（提交者或管理员）
 - `GET /api/hyt/{book_id}/package[?lite=true]` → K-02 的 JSON + `book_id`；`lite` 只留 `i,start,end,tts`（聆听模式省流量）；未完成 `409`。
+- `GET /api/auth/media-ticket`（登录 JWT 放在 header）→ `{ticket, expires}`：24 小时、作用域 `media` 的用户票据。旧书接口 `chapters/{id}/audio`、`cover`、`epub_content/*` 接受 `?t=<ticket>`；旧的 `?token=<JWT>` 仍接受（兼容已打开的页面，计划移除，见 backend backlog G-03）。
 - `GET /api/hyt/{book_id}/media-ticket`（登录 JWT 放在 header）→ `{ticket, expires}`：24 小时有效、只对这一本书和这个用户有效的 HMAC 票据（用 `SECRET_KEY` 签名）。
 - `GET /api/hyt/{book_id}/media/{name}?t=<ticket>` → 见 K-04。登录 JWT **不得**出现在 URL 里（会进访问日志）。票据过期 → 401，页面刷新即可。
 - 复用的旧接口：`GET /api/books`（`book_type == "hyt"`）、`DELETE /api/books/{id}`（删目录 + 级联删 job）、`GET/PUT /api/books/{id}/progress`、`GET /api/books/{id}/cover`。

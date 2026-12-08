@@ -17,7 +17,7 @@
 |---|---|---|
 | Web | FastAPI 0.115 + uvicorn | 原有选择，原因未知 — 待作者确认（版本固定在 requirements.txt） |
 | ORM | SQLAlchemy 2 async | 原有 |
-| Auth | JWT（python-jose）放在 header；HearYoutube 媒体用短期票据 `?t=`（媒体元素不能带 header，登录 JWT 不进 URL） | 旧接口仍接受 `?token=`（原有） |
+| Auth | JWT（python-jose）放在 header；媒体 URL 用短期票据 `?t=`（`app/utils/media_ticket.py`：旧书作用域 `media`，HearYoutube 作用域 `hyt-media|<book>`） | 媒体元素不能带 header，登录 JWT 不进 URL；旧的 `?token=` 暂时仍接受 |
 | HearYoutube media | `X-Accel-Redirect` 交给 nginx 发文件 | 视频几百 MB：Python 逐块转发慢且占 worker；nginx 原生支持 Range |
 | HearYoutube upload | 分块 PUT（≤16 MiB）+ sha256 校验 + `.upload/*.part` 原子改名 | 宿主机 nginx 单请求 20 MB 上限；可续传；完成前不暴露半成品 |
 | Job queue | 一张表 `hyt_jobs` + `SELECT … FOR UPDATE SKIP LOCKED` | 只有一个工作机，不需要消息队列 |

@@ -76,8 +76,8 @@ function initFromManifest(manifest: BookManifest, basePath: string = `${base}/sa
     newChapters.push({
       ...meta,
       index,
-      // Update to API endpoint AND include token for audio playback
-      audioSrc: `${basePath}/chapters/${meta.id}/audio?token=${authStore.token || ''}`,
+      // Plain URL: the reader adds the media ticket when it plays (authStore.mediaUrl)
+      audioSrc: `${basePath}/chapters/${meta.id}/audio`,
       globalStartTime: globalTime,
       textContent: undefined,
       segments: undefined,

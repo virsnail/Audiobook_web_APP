@@ -30,6 +30,7 @@ from app.schemas.book import (
     BookTagInfo,
 )
 from app.schemas.tag import TagResponse, BookTagsUpdate
+from app.utils.media_ticket import MEDIA_SCOPE, read_ticket
 from app.utils.deps import get_current_user, get_current_user_optional, get_current_user_token_or_query, get_current_user_optional_token_or_query
 from app.config import settings
 from app.utils import epub_utils  # 方案2: EPUB processing
@@ -1366,19 +1367,23 @@ async def get_epub_content(
     book_id: uuid.UUID,
     file_path: str,
     token_query: Optional[str] = Query(None, alias="token"),
+    ticket: Optional[str] = Query(None, alias="t"),
     token_cookie: Optional[str] = Cookie(None, alias="access_token"),
     db: AsyncSession = Depends(get_db)
 ):
     """获取 EPUB 的静态资源文件 (HTML/Images/CSS)"""
-    # 验证 Token (支持 Query Param 或 Cookie)
-    token = token_query or token_cookie
-    if not token:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="需要认证"
-        )
-        
-    user_id = decode_token(token)
+    # 验证：媒体票据 t（首选），或旧的 Query Param token / Cookie
+    if ticket:
+        ticket_user = read_ticket(ticket, MEDIA_SCOPE)
+        user_id = str(ticket_user) if ticket_user else None
+    else:
+        token = token_query or token_cookie
+        if not token:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="需要认证"
+            )
+        user_id = decode_token(token)
     if not user_id:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

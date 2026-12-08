@@ -9,6 +9,7 @@
 | Build｜构建 | pnpm 11（Dockerfile 固定）；本机 `npx pnpm@11 run build` |
 | Base path | `svelte.config.js` → `paths.base = '/ar'`；API 用绝对路径 `/api`（不带 `/ar`） |
 | Auth | `localStorage` 的 `audiobook_token` / `audiobook_user`；HearYoutube 页面 `ssr = false` |
+| Media ticket｜媒体票据 | `authStore.ensureMediaTicket()`（页面加载和登录时；剩余 < 12 h 才更新，避免播放中途换 URL），存 `audiobook_media_ticket`；`authStore.mediaUrl(url)` 给音频/封面/EPUB 加 `?t=`，没有票据时返回空串，票据到了自动更新 |
 | Device storage｜本机存储 | `hyt_prefs_v1`（N、M、X0、Xch、中文字幕、模式）；`hyt_pos_<bookId>`（`{state, t, source}`，每次阶段变化和暂停时立即写） |
 
 ## HearYoutube player design｜播放器设计

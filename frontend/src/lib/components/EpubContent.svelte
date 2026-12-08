@@ -45,7 +45,7 @@
       .split("/")
       .map(encodeURIComponent)
       .join("/");
-    return `/api/books/${bookId}/epub_content/${encodedPath}?token=${authStore.token}`;
+    return authStore.mediaUrl(`/api/books/${bookId}/epub_content/${encodedPath}`);
   });
 
   onMount(() => {

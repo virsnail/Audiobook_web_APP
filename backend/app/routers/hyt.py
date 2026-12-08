@@ -32,6 +32,7 @@ from app.models.hyt import HytJob
 from app.models.tag import BookTag, Tag
 from app.models.user import User
 from app.routers.books import _ensure_book_access
+from app.utils import media_ticket as media_ticket_lib
 from app.utils.deps import get_current_user
 
 router = APIRouter()
@@ -40,6 +41,7 @@ worker_router = APIRouter()
 HYT_DIR = "hyt"  # under MEDIA_PATH/books, so the existing delete-book code removes it
 TAG_NAME = "HearYoutube"
 MAX_ATTEMPTS = 3
+RATE_LIMIT_GIVE_UP = timedelta(days=3)
 STALE_AFTER = timedelta(minutes=30)  # a processing job without heartbeat is re-queued
 MAX_CHUNK = 16 * 1024 * 1024
 # Files the worker may upload / users may stream. Anything else is refused (path safety).
@@ -225,31 +227,15 @@ async def get_package(
 
 # Media tickets: <audio>/<video> cannot send an Authorization header, so media URLs carry a
 # short-lived ticket scoped to one book and one user instead of the 7-day login JWT.
-TICKET_TTL = timedelta(hours=24)
-
-
-def _ticket_sig(book_id: str, user_id: str, exp: int) -> str:
-    msg = f"hyt-media|{book_id}|{user_id}|{exp}".encode()
-    return hmac.new(settings.SECRET_KEY.encode(), msg, hashlib.sha256).hexdigest()[:32]
-
-
 def make_ticket(book_id: uuid.UUID, user_id: uuid.UUID, now: Optional[datetime] = None) -> tuple[str, int]:
-    exp = int(((now or datetime.utcnow()) + TICKET_TTL).timestamp())
-    return f"{user_id}.{exp}.{_ticket_sig(str(book_id), str(user_id), exp)}", exp
+    return media_ticket_lib.make_ticket(f"hyt-media|{book_id}", user_id, now)
 
 
 def check_ticket(ticket: str, book_id: uuid.UUID, now: Optional[datetime] = None) -> uuid.UUID:
     """Return the user id inside a valid ticket for this book, else raise 401."""
-    try:
-        user_s, exp_s, sig = ticket.split(".")
-        exp = int(exp_s)
-        user_id = uuid.UUID(user_s)
-    except ValueError:
-        raise HTTPException(401, "Bad media ticket")
-    if exp < int((now or datetime.utcnow()).timestamp()):
-        raise HTTPException(401, "Media ticket expired, reload the page｜链接已过期，请刷新页面")
-    if not hmac.compare_digest(sig, _ticket_sig(str(book_id), str(user_id), exp)):
-        raise HTTPException(401, "Bad media ticket")
+    user_id = media_ticket_lib.read_ticket(ticket, f"hyt-media|{book_id}", now)
+    if user_id is None:
+        raise HTTPException(401, "Media link expired or invalid, reload the page｜链接已过期或无效，请刷新页面")
     return user_id
 
 
@@ -446,6 +432,10 @@ async def complete(job_id: uuid.UUID, body: CompleteBody, db: AsyncSession = Dep
 class FailBody(BaseModel):
     error: str = Field(..., max_length=2000)
     retryable: bool = True
+    # A third-party service said "too many requests": wait retry_after seconds and do not count the
+    # attempt, so a busy day cannot use up MAX_ATTEMPTS. Jobs older than RATE_LIMIT_GIVE_UP fail.
+    rate_limited: bool = False
+    retry_after: Optional[int] = Field(None, ge=60, le=86400)
 
 
 async def _mark_failed(db: AsyncSession, job: HytJob, error: str) -> None:
@@ -459,7 +449,14 @@ async def _mark_failed(db: AsyncSession, job: HytJob, error: str) -> None:
 @worker_router.post("/jobs/{job_id}/fail", dependencies=[Depends(require_worker)])
 async def fail(job_id: uuid.UUID, body: FailBody, db: AsyncSession = Depends(get_db)):
     job = await _job_or_404(db, job_id)
-    if body.retryable and job.attempts < MAX_ATTEMPTS:
+    now = datetime.utcnow()
+    if body.rate_limited and job.created_at and now - job.created_at < RATE_LIMIT_GIVE_UP:
+        job.attempts = max(0, job.attempts - 1)
+        wake = now + timedelta(seconds=body.retry_after or 3 * 3600)
+        job.status, job.stage, job.error, job.not_before = "queued", "waiting", body.error, wake
+        job.message = (f"Translation service busy, trying again after {wake:%H:%M} UTC"
+                       f"｜翻译服务限流，UTC {wake:%H:%M} 后自动再试")
+    elif body.retryable and job.attempts < MAX_ATTEMPTS:
         job.status, job.stage, job.error = "queued", "retry", body.error
         job.not_before = datetime.utcnow() + timedelta(minutes=10 * job.attempts)
         job.message = f"Retry {job.attempts}/{MAX_ATTEMPTS - 1} later｜稍后重试"

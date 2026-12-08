@@ -91,7 +91,7 @@
 
   // 当前播放章节的音频 src (自动派生)
   let currentAudioSrc = $derived(
-    chaptersStore.chapters[currentChapterIndex]?.audioSrc || "",
+    authStore.mediaUrl(chaptersStore.chapters[currentChapterIndex]?.audioSrc || ""),
   );
 
   // 音频是否正在播放

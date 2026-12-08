@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from app.database import get_db
 from app.models.user import User
+from app.utils.media_ticket import MEDIA_SCOPE, read_ticket
 from app.utils.security import decode_token
 
 security = HTTPBearer()
@@ -82,20 +83,25 @@ async def get_current_user_optional(
 async def get_current_user_optional_token_or_query(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(HTTPBearer(auto_error=False)),
     token: Optional[str] = Query(None),
+    t: Optional[str] = Query(None, description="media ticket from GET /auth/media-ticket"),
     db: AsyncSession = Depends(get_db)
 ) -> Optional[User]:
-    """获取当前用户（可选，支持 Header Bearer 或 Query Param token，无 token 时返回 None）"""
+    """获取当前用户（可选，支持 Header Bearer、媒体票据 t，或旧的 Query Param token，无凭据时返回 None）"""
     access_token = None
     
     if credentials:
         access_token = credentials.credentials
+    elif t:
+        ticket_user = read_ticket(t, MEDIA_SCOPE)
+        user_id = str(ticket_user) if ticket_user else None
     elif token:
-        access_token = token
+        access_token = token  # legacy: login JWT in the URL; kept so open tabs keep working
     
-    if not access_token:
+    if not access_token and not t:
         return None
     
-    user_id = decode_token(access_token)
+    if access_token:
+        user_id = decode_token(access_token)
     if not user_id:
         return None
     
@@ -113,24 +119,29 @@ async def get_current_user_optional_token_or_query(
 async def get_current_user_token_or_query(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(HTTPBearer(auto_error=False)),
     token: Optional[str] = Query(None),
+    t: Optional[str] = Query(None, description="media ticket from GET /auth/media-ticket"),
     db: AsyncSession = Depends(get_db)
 ) -> User:
-    """获取当前用户（支持 Header Bearer 或 Query Param token）"""
+    """获取当前用户（支持 Header Bearer、媒体票据 t，或旧的 Query Param token）"""
     access_token = None
     
     if credentials:
         access_token = credentials.credentials
+    elif t:
+        ticket_user = read_ticket(t, MEDIA_SCOPE)
+        user_id = str(ticket_user) if ticket_user else None
     elif token:
-        access_token = token
+        access_token = token  # legacy: login JWT in the URL; kept so open tabs keep working
         
-    if not access_token:
+    if not access_token and not t:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="需要认证",
             headers={"WWW-Authenticate": "Bearer"},
         )
     
-    user_id = decode_token(access_token)
+    if access_token:
+        user_id = decode_token(access_token)
     
     if not user_id:
         raise HTTPException(

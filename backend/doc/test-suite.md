@@ -23,4 +23,6 @@ Run｜运行：`docker compose exec backend python -m pytest -q tests`。Manual 
 | A-04 | 校验和不符 | sha256 错 | 409，删除该 .part | `complete` | not automated |
 | A-05 | 存储满 | used ≥ cap | 507 | `submit_job` | not automated |
 | A-07 | 媒体票据 | 换书 / 过期 / 伪造 / 旧 `?token=` | 401 / 401 / 401 / 422 | `hyt.py::check_ticket` | `test_media_ticket_scoped_to_book_and_time` + manual（2026-12-08） |
+| A-08 | 旧书媒体票据 | 章节音频/封面：票据、旧 token、伪造、无凭据 | 200 / 200 / 401 / 401 | `deps.py::get_current_user_token_or_query` | `test_general_media_ticket_scope_and_expiry` + manual（2026-12-08） |
+| A-09 | 限流不耗尝试次数 | 连续 5 次 `rate_limited` | 仍 `queued`、stage `waiting`、attempts 不增加、等待期内 claim 返回 204 | `hyt.py::fail` | manual（2026-12-08） |
 | A-06 | 无进度时读进度 | 新书 | 200 默认值（以前 500） | `books.py::get_progress` | manual |

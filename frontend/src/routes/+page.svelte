@@ -379,9 +379,9 @@
       "linear-gradient(to top, #cfd9df 0%, #e2ebf0 100%)",
       "linear-gradient(120deg, #a1c4fd 0%, #c2e9fb 100%)",
     ];
-    if (book.cover_path) {
-      const token = authStore.token || '';
-      return `url('/api/books/${book.id}/cover?token=${token}')`;
+    const cover = book.cover_path ? authStore.mediaUrl(`/api/books/${book.id}/cover`) : '';
+    if (cover) {
+      return `url('${cover}')`;
     }
     return colors[index % colors.length];
   }

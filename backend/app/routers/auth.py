@@ -16,6 +16,7 @@ from app.schemas.auth import Token, EmailCodeRequest, RegisterRequest, ChangePas
 from app.schemas.user import UserLogin, UserResponse
 from app.utils.security import verify_password, get_password_hash, create_access_token
 from app.utils.deps import get_current_user
+from app.utils.media_ticket import MEDIA_SCOPE, make_ticket
 from app.config import settings
 from app.services.activity_logger import ActivityLogger
 from app.database import AsyncSessionLocal
@@ -417,3 +418,10 @@ async def forgot_password(
     await db.commit()
     
     return {"message": "密码重置成功，请使用新密码登录"}
+
+
+@router.get("/media-ticket", summary="Short-lived media ticket｜媒体临时票据")
+async def media_ticket(current_user: User = Depends(get_current_user)):
+    """24-hour ticket for media URLs (audio, covers, EPUB parts): the login token never goes in a URL."""
+    ticket, exp = make_ticket(MEDIA_SCOPE, current_user.id)
+    return {"ticket": ticket, "expires": exp}

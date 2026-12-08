@@ -58,3 +58,18 @@ def test_media_ticket_scoped_to_book_and_time():
     forged = ticket[:-1] + ("0" if ticket[-1] != "0" else "1")
     with pytest.raises(HTTPException):
         check_ticket(forged, book, now)
+
+
+def test_general_media_ticket_scope_and_expiry():
+    import uuid
+    from datetime import datetime, timedelta
+    from app.utils.media_ticket import MEDIA_SCOPE, make_ticket, read_ticket
+
+    user = uuid.uuid4()
+    now = datetime(2026, 12, 8, 12, 0, 0)
+    ticket, _ = make_ticket(MEDIA_SCOPE, user, now)
+    assert read_ticket(ticket, MEDIA_SCOPE, now) == user
+    assert read_ticket(ticket, "hyt-media|x", now) is None          # other scope
+    assert read_ticket(ticket, MEDIA_SCOPE, now + timedelta(hours=25)) is None  # expired
+    assert read_ticket("not.a.ticket", MEDIA_SCOPE, now) is None
+    assert read_ticket("garbage", MEDIA_SCOPE, now) is None

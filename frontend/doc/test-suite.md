@@ -20,6 +20,8 @@ Run｜运行：`node --test tests/`（`tests/hyt-engine.test.ts`，9 个）。
 | C-13 | 聆听模式 | 切换 | 无 video、无关键词、只取 lite 包 | page | manual（2026-12-08 通过） |
 | C-14 | 手机布局 | 390×844 | 视频、字幕、按钮、关键词纵向排列 | page | manual（2026-12-08 通过） |
 
+| C-15 | 旧书媒体票据 | 书架封面、TXT 阅读器、EPUB 阅读器 | 所有媒体 URL 带 `t=`、不含 `token=`；封面 200、音频播放、EPUB 正文显示 | `auth.svelte.ts::mediaUrl` | manual（2026-12-08，本地栈） |
+
 ## Abnormal｜异常
 | ID | Name | Expected | Test |
 |---|---|---|---|

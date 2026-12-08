@@ -12,6 +12,7 @@
   import AudioPlayerEpub from "$lib/components/AudioPlayerEpub.svelte";
   import EpubContent from "$lib/components/EpubContent.svelte";
   import { epubChaptersStore } from "$lib/stores/epub-chapters.svelte";
+  import { authStore } from "$lib/stores/auth.svelte";
 
   interface PageData {
     bookId: string;
@@ -32,7 +33,7 @@
 
   // 当前播放章节的音频 src (自动派生)
   let currentAudioSrc = $derived(
-    epubChaptersStore.chapters[currentChapterIndex]?.audioSrc || "",
+    authStore.mediaUrl(epubChaptersStore.chapters[currentChapterIndex]?.audioSrc || ""),
   );
 
   // 音频是否正在播放

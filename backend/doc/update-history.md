@@ -16,4 +16,6 @@ Derived from `git log -- backend/`.｜由 git 历史整理。
 - **Why**：作者要求给 AR 用户提供 YouTube 双语 N+M 学习；下载只能在家中网络完成（learnings L-01），所以后端只做"任务队列 + 接收 + 鉴权发送"。
 - **Changed old code｜改动的旧代码**：`PUT /books/{id}/tags` 只替换当前用户自己的标签（否则作者编辑标签会抹掉管理员的 HearYoutube 标签）；`BookProgressResponse.updated_at` 改为可选（没有进度时 `GET /progress` 原来返回 500）。
 - **Media tickets｜媒体票据**：自动安全审查指出登录 JWT 放在媒体 URL 里会进日志；改为 `/media-ticket` 发 24 小时、按书和用户限定的 HMAC 票据。24 小时而不是几分钟：开车一次可能听几个小时，票据过期会让锁屏播放中断。
+- **Q11 (2026-12-08)**：作者同意旧书也改用票据：`/auth/media-ticket` 发用户级 24 小时票据（一本书架几十个封面只要一张），每个接口仍按原逻辑检查书的权限。
+- **Rate limits (2026-12-08)**：作者同意 Q09a：worker 报告 `rate_limited` 时等 `retry_after`，不计入尝试次数，3 天后放弃。原因：首次上线时 Google 429 两次就耗掉了 3 次中的 2 次。
 - **Rejected｜放弃**：在 VPS 下载（被 YouTube 拒绝）；用后端 StreamingResponse 发视频（慢）；一次性大文件上传（宿主机 nginx 20 MB 上限，且不可续传）。
