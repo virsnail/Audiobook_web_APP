@@ -140,3 +140,14 @@ class _Upper:
 def test_fallback_translator_uses_the_next_backend():
     t = FallbackTranslator([_Broken(), _Upper()])
     assert t.translate_batch(["a", "b"]) == ["A", "B"]
+
+
+def test_app_dir_is_the_folder_holding_the_venv_when_installed(tmp_path, monkeypatch):
+    # On the NAS the package is installed into venv/site-packages, so __file__ cannot locate .env.
+    from hyt_worker import main
+    (tmp_path / "pyproject.toml").write_text("")
+    monkeypatch.delenv("HYT_HOME", raising=False)
+    monkeypatch.setattr(main.sys, "prefix", str(tmp_path / "venv"))
+    assert main._app_dir() == tmp_path.resolve()
+    monkeypatch.setenv("HYT_HOME", "/elsewhere")
+    assert main._app_dir() == Path("/elsewhere")

@@ -16,6 +16,7 @@ Run｜运行：`uv sync && .venv/bin/python -m pytest -q`（`tests/test_worker.p
 | C-09 | 翻译分批 | 10×1000 字符 | 每批 ≤ 3500 字符，不丢 | `translate.py::_batches` | `test_batches_respect_the_character_limit` |
 | C-10 | 翻译备用 | 第一个后端报错 | 用第二个 | `translate.py::FallbackTranslator` | `test_fallback_translator_uses_the_next_backend` |
 | C-11 | 端到端出包 | 真实 DOAC 视频 | segments.json 合法，三路时长一致 | `pipeline.py::build_package` | manual：`hyt-worker local <url> <dir>`（2026-12-08 通过） |
+| C-13 | 安装后找到项目目录 | `pip install .` 到 venv | `.env`、work、logs 在 venv 的上一级目录 | `main.py::_app_dir` | `test_app_dir_is_the_folder_holding_the_venv_when_installed` |
 | C-12 | 端到端上传 | 本地 docker 栈 | 服务器文件 sha256 与原件相同（RL1） | `api.py` + backend | manual（2026-12-08 通过） |
 
 ## Abnormal｜异常

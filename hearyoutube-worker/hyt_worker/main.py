@@ -25,7 +25,22 @@ from .download import DownloadError
 from .pipeline import build_package, upload_files
 from .translate import make_translator
 
-ROOT = Path(__file__).resolve().parent.parent
+def _app_dir() -> Path:
+    """The project folder (holds .env, work/, logs/, nltk_data/).
+
+    Installed non-editable (as on the NAS), __file__ lives inside venv/site-packages, so the
+    folder that holds the venv wins; running from a source checkout, it is the source root.
+    HYT_HOME overrides both.
+    """
+    if os.environ.get("HYT_HOME"):
+        return Path(os.environ["HYT_HOME"])
+    venv_parent = Path(sys.prefix).resolve().parent
+    if (venv_parent / "pyproject.toml").exists():
+        return venv_parent
+    return Path(__file__).resolve().parent.parent
+
+
+ROOT = _app_dir()
 MAX_JOBS_PER_RUN = 3
 
 

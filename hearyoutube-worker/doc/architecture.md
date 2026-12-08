@@ -11,7 +11,7 @@
 | Concurrency｜并发 | `work/.lock` 上 `fcntl.flock`：上一轮没跑完时新一轮直接退出；每轮最多 3 个任务 |
 | Python | venv，基于 QTS Python3 App 3.12（隐藏依赖：App 停用或升级小版本会让 venv 失效） |
 | JS runtime | Entware `/opt/bin/qjs`（yt-dlp EJS 需要） |
-| Config｜配置 | `.env`（chmod 600）：`HYT_API_BASE`、`HYT_WORKER_TOKEN`、`HYT_JS_RUNTIMES`；可选 `HYT_MAX_HEIGHT`、`HYT_TRANSLATORS`、`HYT_WORK_DIR`、`HYT_LOG_DIR`、`HYT_NLTK_DIR` |
+| Config｜配置 | 项目目录 = venv 的上一级（`main.py::_app_dir`，可用 `HYT_HOME` 覆盖）；`.env`（chmod 600）：`HYT_API_BASE`、`HYT_WORKER_TOKEN`、`HYT_JS_RUNTIMES`；可选 `HYT_MAX_HEIGHT`、`HYT_TRANSLATORS`、`HYT_WORK_DIR`、`HYT_LOG_DIR`、`HYT_NLTK_DIR` |
 | Logs｜日志 | `logs/worker.log`（2 MB × 4 轮转） |
 | Disk｜磁盘 | `work/<video_id>/` 处理中约 0.35–0.6 GB，成功后删除；失败的保留以便续传 |
 | Also runs on｜也可在 Mac 运行 | `uv sync && .venv/bin/hyt-worker local <url> <dir>`（不连服务器，测试用） |

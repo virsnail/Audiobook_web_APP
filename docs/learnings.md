@@ -9,4 +9,5 @@ Format｜格式：wrong assumption → what is true → how to check next time�
 | L-03 | 仓库里的 `nginx/conf.d/app.conf` 就是线上配置 | 线上曾被直接改过（`/ar` 跳转、`/dk/` 反代）却没提交；已于 2026-12-08 收回仓库 | 部署前在服务器 `git status` / `git diff`，有差异先收回仓库 |
 | L-04 | 仓库 git 身份没问题 | 历史提交用了真实 gmail 作为作者邮箱；已改为 noreply（只影响新提交，旧历史未改写） | `git log --format='%an <%ae> %cn <%ce>'` |
 | L-05 | 一个 `<audio>` 切换 src 后可立即读 currentTime | 加载期间 currentTime 为 0，若此时保存进度会存成 0 → driver 在 busy 时不发快照 | 播放器 E2E：切到中文阶段时刷新页面，看能否回到原位 |
+| L-07 | 本机从源码跑通 = NAS 上也能跑 | NAS 上是 `pip install .`（非可编辑安装），`__file__` 在 `venv/site-packages` 里，按它找 `.env` 找不到；首次上线时 cron 每次静默退出 | 部署后在 NAS 上 `venv/bin/python -c "from hyt_worker.main import ROOT; print(ROOT)"`，再看 `logs/worker.log` 是否有新行 |
 | L-06 | 书卡"开始阅读"按钮可用 | 它调用的处理函数遇到 button 就 return，按钮一直无效（旧 bug，2026-12-08 修复） | 点按钮看是否跳转 |
