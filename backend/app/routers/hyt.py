@@ -32,7 +32,7 @@ from app.models.hyt import HytJob
 from app.models.tag import BookTag, Tag
 from app.models.user import User
 from app.routers.books import _ensure_book_access
-from app.utils.deps import get_current_user, get_current_user_token_or_query
+from app.utils.deps import get_current_user
 
 router = APIRouter()
 worker_router = APIRouter()
@@ -223,15 +223,55 @@ async def get_package(
     return JSONResponse(pkg, headers={"Cache-Control": "private, max-age=300"})
 
 
+# Media tickets: <audio>/<video> cannot send an Authorization header, so media URLs carry a
+# short-lived ticket scoped to one book and one user instead of the 7-day login JWT.
+TICKET_TTL = timedelta(hours=24)
+
+
+def _ticket_sig(book_id: str, user_id: str, exp: int) -> str:
+    msg = f"hyt-media|{book_id}|{user_id}|{exp}".encode()
+    return hmac.new(settings.SECRET_KEY.encode(), msg, hashlib.sha256).hexdigest()[:32]
+
+
+def make_ticket(book_id: uuid.UUID, user_id: uuid.UUID, now: Optional[datetime] = None) -> tuple[str, int]:
+    exp = int(((now or datetime.utcnow()) + TICKET_TTL).timestamp())
+    return f"{user_id}.{exp}.{_ticket_sig(str(book_id), str(user_id), exp)}", exp
+
+
+def check_ticket(ticket: str, book_id: uuid.UUID, now: Optional[datetime] = None) -> uuid.UUID:
+    """Return the user id inside a valid ticket for this book, else raise 401."""
+    try:
+        user_s, exp_s, sig = ticket.split(".")
+        exp = int(exp_s)
+        user_id = uuid.UUID(user_s)
+    except ValueError:
+        raise HTTPException(401, "Bad media ticket")
+    if exp < int((now or datetime.utcnow()).timestamp()):
+        raise HTTPException(401, "Media ticket expired, reload the page｜链接已过期，请刷新页面")
+    if not hmac.compare_digest(sig, _ticket_sig(str(book_id), str(user_id), exp)):
+        raise HTTPException(401, "Bad media ticket")
+    return user_id
+
+
+@router.get("/{book_id}/media-ticket", summary="Short-lived media ticket｜媒体临时票据")
+async def media_ticket(book_id: uuid.UUID, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    await _ready_hyt_book(db, book_id, user)
+    ticket, exp = make_ticket(book_id, user.id)
+    return {"ticket": ticket, "expires": exp}
+
+
 @router.get("/{book_id}/media/{name}", summary="Stream media (nginx serves the bytes)｜媒体流")
 async def get_media(
     book_id: uuid.UUID,
     name: str,
-    user: User = Depends(get_current_user_token_or_query),
+    t: str = Query(..., description="media ticket from /media-ticket"),
     db: AsyncSession = Depends(get_db),
 ):
     if name not in MEDIA_TYPES:
         raise HTTPException(404, "Unknown media")
+    user = await db.get(User, check_ticket(t, book_id))
+    if not user or not user.is_active:
+        raise HTTPException(401, "User not found")
     book = await _ready_hyt_book(db, book_id, user)
     path = os.path.join(_books_root(), book.storage_path, name)
     if not os.path.exists(path):

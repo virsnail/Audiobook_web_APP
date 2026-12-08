@@ -41,3 +41,20 @@ def test_valid_package(tmp_path):
 def test_invalid_package(tmp_path, segs):
     with pytest.raises(HTTPException):
         _validate_package(_write(tmp_path, {"schema": 1, "segments": segs}))
+
+
+def test_media_ticket_scoped_to_book_and_time():
+    import uuid
+    from datetime import datetime, timedelta
+    from app.routers.hyt import check_ticket, make_ticket
+
+    book, other, user = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    now = datetime(2026, 12, 8, 12, 0, 0)
+    ticket, _ = make_ticket(book, user, now)
+    assert check_ticket(ticket, book, now) == user
+    for bad_book, when in [(other, now), (book, now + timedelta(hours=25))]:
+        with pytest.raises(HTTPException):
+            check_ticket(ticket, bad_book, when)
+    forged = ticket[:-1] + ("0" if ticket[-1] != "0" else "1")
+    with pytest.raises(HTTPException):
+        check_ticket(forged, book, now)

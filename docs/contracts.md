@@ -54,7 +54,8 @@ Changing a contract needs a proposal first (root `CLAUDE.md`).｜组件之间的
 - `GET /api/hyt/jobs` → `{jobs[≤50], storage{used_bytes, cap_bytes, disk_free_bytes, min_disk_free_bytes}}`
 - `POST /api/hyt/jobs/{job_id}/retry`（提交者或管理员）
 - `GET /api/hyt/{book_id}/package[?lite=true]` → K-02 的 JSON + `book_id`；`lite` 只留 `i,start,end,tts`（聆听模式省流量）；未完成 `409`。
-- `GET /api/hyt/{book_id}/media/{name}?token=<JWT>` → 见 K-04。
+- `GET /api/hyt/{book_id}/media-ticket`（登录 JWT 放在 header）→ `{ticket, expires}`：24 小时有效、只对这一本书和这个用户有效的 HMAC 票据（用 `SECRET_KEY` 签名）。
+- `GET /api/hyt/{book_id}/media/{name}?t=<ticket>` → 见 K-04。登录 JWT **不得**出现在 URL 里（会进访问日志）。票据过期 → 401，页面刷新即可。
 - 复用的旧接口：`GET /api/books`（`book_type == "hyt"`）、`DELETE /api/books/{id}`（删目录 + 级联删 job）、`GET/PUT /api/books/{id}/progress`、`GET /api/books/{id}/cover`。
 - **Visibility｜可见性**：HearYoutube 书 `is_public = true`，带一个由管理员拥有的共享标签 `HearYoutube`。
 

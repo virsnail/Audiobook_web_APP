@@ -11,7 +11,7 @@
   import { resolve } from '$app/paths';
   import { authStore } from '$lib/stores/auth.svelte.ts';
   import { saveProgress, getProgress } from '$lib/utils/api';
-  import { getPackage, mediaUrl, type HytPackage } from '$lib/hyt/api';
+  import { getMediaTicket, getPackage, mediaUrl, type HytPackage } from '$lib/hyt/api';
   import { HytDriver, type DriverSnapshot } from '$lib/hyt/driver';
   import { subtitleFor, type PlayState, type Settings, type Source } from '$lib/hyt/engine';
 
@@ -25,6 +25,8 @@
 
   let prefs = $state<Prefs>(loadPrefs());
   let pkg = $state<HytPackage | null>(null);
+  let ticket = $state('');
+  const media = (name: string) => mediaUrl(bookId, name, ticket);
   let loadError = $state('');
   let snap = $state<DriverSnapshot | null>(null);
   let audioEl = $state<HTMLAudioElement | null>(null);
@@ -141,14 +143,16 @@
     driver?.destroy();
     driver = null;
     try {
-      pkg = await getPackage(bookId, prefs.mode === 'listen');
+      const [p, tk] = await Promise.all([getPackage(bookId, prefs.mode === 'listen'), getMediaTicket(bookId)]);
+      ticket = tk.ticket;
+      pkg = p;
     } catch (e) {
       loadError = e instanceof Error ? e.message : String(e);
       return;
     }
     await svelteTick(); // let the <audio>/<video> for this mode render
     if (!audioEl || !pkg) return;
-    const urls = { en: mediaUrl(bookId, pkg.files.en), zh: mediaUrl(bookId, pkg.files.zh) };
+    const urls = { en: media(pkg.files.en), zh: media(pkg.files.zh) };
     driver = new HytDriver(
       audioEl,
       prefs.mode === 'video' ? videoEl : null,
@@ -185,7 +189,7 @@
       title: pkg.title,
       artist: pkg.channel || 'HearYoutube',
       album: 'HearYoutube',
-      artwork: pkg.files.thumb ? [{ src: mediaUrl(bookId, pkg.files.thumb), sizes: '480x360', type: 'image/jpeg' }] : [],
+      artwork: pkg.files.thumb ? [{ src: media(pkg.files.thumb), sizes: '480x360', type: 'image/jpeg' }] : [],
     });
     ms.setActionHandler('play', () => driver?.play());
     ms.setActionHandler('pause', () => driver?.pause());
@@ -295,8 +299,8 @@
             <!-- svelte-ignore a11y_media_has_caption (captions are shown below from segments.json) -->
             <video
               bind:this={videoEl}
-              src={mediaUrl(bookId, pkg.files.video)}
-              poster={pkg.files.thumb ? mediaUrl(bookId, pkg.files.thumb) : undefined}
+              src={media(pkg.files.video)}
+              poster={pkg.files.thumb ? media(pkg.files.thumb) : undefined}
               muted
               playsinline
               preload="auto"
@@ -305,7 +309,7 @@
             ></video>
           </div>
         {:else if prefs.mode === 'audio' && pkg.files.thumb}
-          <img src={mediaUrl(bookId, pkg.files.thumb)} alt="" class="w-full max-h-56 object-cover rounded-xl opacity-90" />
+          <img src={media(pkg.files.thumb)} alt="" class="w-full max-h-56 object-cover rounded-xl opacity-90" />
         {/if}
 
         {#if prefs.mode !== 'listen'}

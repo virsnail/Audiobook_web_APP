@@ -11,7 +11,7 @@
 |---|---|---|
 | G-01 | 没有后端集成测试框架（只有 `tests/test_hyt_unit.py`） | 现在用本地 docker 栈手动验证（见 test-suite） |
 | G-02 | `_storage()` 每次遍历目录求大小 | 视频数 < 100 时可以忽略 |
-| G-03 | 媒体 URL 带 JWT（7 天有效），会出现在 nginx 访问日志里 | 旧设计沿用；可改为短期签名 URL |
+| G-03 | 旧书的音频接口仍用 `?token=<JWT>`（7 天有效），会进 nginx 访问日志 | HearYoutube 已改为短期票据（2026-12-08）；旧书是否跟进由作者决定 |
 
 ## Ideas
 | ID | Idea |

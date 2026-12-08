@@ -26,9 +26,9 @@ sequenceDiagram
   participant P as C2 player (browser)
   participant N as C4 nginx
   participant B as C1 backend
-  P->>N: GET /api/hyt/{book}/media/en.m4a?token=JWT (Range)
+  P->>N: GET /api/hyt/{book}/media/en.m4a?t=ticket (Range)
   N->>B: proxy /hyt/{book}/media/en.m4a
-  B->>B: JWT → user, _ensure_book_access, name in whitelist, file exists
+  B->>B: check_ticket → user, _ensure_book_access, name in whitelist, file exists
   B-->>N: 200 X-Accel-Redirect: /_hyt_media/hyt/{video_id}/en.m4a
   N-->>P: 206 Partial Content (file bytes, nginx sendfile)
 ```

@@ -60,7 +60,11 @@ export const retryJob = (jobId: string) => call<HytJob>(`/jobs/${jobId}/retry`, 
 export const getPackage = (bookId: string, lite: boolean) =>
   call<HytPackage>(`/${bookId}/package${lite ? '?lite=true' : ''}`);
 
-/** Media URL usable by <audio>/<video> (they cannot send headers, so the token rides in the query). */
-export function mediaUrl(bookId: string, name: string): string {
-  return `${API}/${bookId}/media/${encodeURIComponent(name)}?token=${encodeURIComponent(authStore.token || '')}`;
+/** Short-lived (24 h) ticket for one book: media elements cannot send headers, and the login JWT
+ *  must not appear in URLs. */
+export const getMediaTicket = (bookId: string) => call<{ ticket: string; expires: number }>(`/${bookId}/media-ticket`);
+
+/** Media URL usable by <audio>/<video>, authorised by a ticket from getMediaTicket. */
+export function mediaUrl(bookId: string, name: string, ticket: string): string {
+  return `${API}/${bookId}/media/${encodeURIComponent(name)}?t=${encodeURIComponent(ticket)}`;
 }

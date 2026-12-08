@@ -22,4 +22,5 @@ Run｜运行：`docker compose exec backend python -m pytest -q tests`。Manual 
 | A-03 | 续传错位 | offset ≠ .part 大小 | 409 `{size}` | `upload_chunk` | not automated |
 | A-04 | 校验和不符 | sha256 错 | 409，删除该 .part | `complete` | not automated |
 | A-05 | 存储满 | used ≥ cap | 507 | `submit_job` | not automated |
+| A-07 | 媒体票据 | 换书 / 过期 / 伪造 / 旧 `?token=` | 401 / 401 / 401 / 422 | `hyt.py::check_ticket` | `test_media_ticket_scoped_to_book_and_time` + manual（2026-12-08） |
 | A-06 | 无进度时读进度 | 新书 | 200 默认值（以前 500） | `books.py::get_progress` | manual |

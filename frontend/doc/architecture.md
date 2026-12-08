@@ -16,7 +16,7 @@
 |---|---|---|
 | Engine｜引擎 | `src/lib/hyt/engine.ts` | 纯函数状态机：`tick / jumpTo / seekTo / subtitleFor / videoTimeFor / secondsToBoundary`；无 DOM，可单测 |
 | Driver｜驱动 | `src/lib/hyt/driver.ts::HytDriver` | 绑定 `<audio>`（唯一声源，en↔zh 切 src）和静音 `<video>`（跟随音频时钟，漂移 > 0.35 s 校正）；边界用精确定时器 + `timeupdate`；切换中（busy）不报告快照 |
-| API | `src/lib/hyt/api.ts` | K-03；`mediaUrl()` 把 JWT 放在 query（媒体元素不能带 header） |
+| API | `src/lib/hyt/api.ts` | K-03；打开播放器时取一次媒体票据，`mediaUrl()` 用票据（`?t=`），不把登录 JWT 放进 URL |
 | Pages | `src/routes/hyt/+page.svelte`、`src/routes/hyt/[bookId]/+page.svelte` | 提交与任务列表（处理中每 5 s 刷新）；播放器（三种模式、设置、关键词侧栏、全文列表、Media Session、快捷键） |
 
 Modes｜模式：**Video｜视频**（画面 + 声音 + 字幕 + 关键词）、**Audio｜音频**（不下载视频）、**Listen｜聆听**（只有声音和大按钮，包用 `?lite=true`）。
