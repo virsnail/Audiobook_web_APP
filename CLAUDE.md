@@ -12,7 +12,7 @@ One line｜一句话：a self-hosted audiobook reader at `/ar` (txt/zip/epub boo
 | C1 backend | `backend/` | FastAPI：用户、书籍、标签、进度；HearYoutube 任务 API、包与媒体鉴权 | docker 容器 `audiobook_backend` | VPS |
 | C2 frontend | `frontend/` | SvelteKit（`/ar`）：书架、阅读器、HearYoutube 提交页和 N+M 播放器 | docker 容器 `audiobook_frontend` | VPS |
 | C3 hearyoutube-worker | `hearyoutube-worker/` | 家中工作机：下载 → 语义切分 → 翻译 → 关键词 →（无配音时 TTS）→ 分块上传 | cron 每 2 分钟 | 家中 NAS（QNAP，aarch64） |
-| C4 gateway | `nginx/` + `docker-compose.yml` | 容器内 nginx：`/ar/`、`/api/`、`/media/`、内部 `/_hyt_media/`；compose 编排 | docker 容器 `audiobook_nginx` | VPS |
+| C4 gateway & ops | `nginx/` + `docker-compose.yml` + `ops/` | 容器内 nginx：`/ar/`、`/api/`、`/media/`、内部 `/_hyt_media/`；compose 编排；到期任务执行器 `ops/run_due.sh`（登记表 `ops/SCHEDULED.md`） | docker 容器 `audiobook_nginx`；cron 每天 03:17 UTC | VPS |
 
 每个组件目录都有 `CLAUDE.md`（红线 + 阅读顺序）和 `doc/`（五件套）。组件之间的接口只记在 `docs/contracts.md`。
 
@@ -30,6 +30,8 @@ flowchart LR
 ```
 
 ## Global rules｜全局规则
+- **每次会话开始**：`ssh <vps> ~/apps/Audiobook_web_APP/ops/run_due.sh --status`，把结果同步到 `ops/SCHEDULED.md` 的状态列，失败的任务先处理。
+- **以后要做的事当天排期**：写成 `ops/due/YYYY-MM-DD_<slug>.sh`（自带验证，输出 `RESULT`/`CHECK` 行）并登记到 `ops/SCHEDULED.md`；不能自动做的（需要改代码）也登记，并写明触发条件。
 - 改任何组件之前：先读它的 `CLAUDE.md`，再按需读 `doc/`。
 - 改动涉及红线、`docs/contracts.md` 里的契约、磁盘上的数据格式，或者跨了不止一个组件：先在
   `docs/changes/<日期>-<slug>/proposal.md` 写提案，作者批准后才动代码。

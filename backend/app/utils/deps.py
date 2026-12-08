@@ -1,3 +1,5 @@
+import logging
+from datetime import datetime, timezone
 from typing import Optional
 from uuid import UUID
 
@@ -6,12 +8,28 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
+from app.config import settings
 from app.database import get_db
 from app.models.user import User
 from app.utils.media_ticket import MEDIA_SCOPE, read_ticket
 from app.utils.security import decode_token
 
 security = HTTPBearer()
+log = logging.getLogger(__name__)
+
+
+def legacy_url_token(token: Optional[str], now: Optional[datetime] = None) -> Optional[str]:
+    """The login JWT passed in a URL (`?token=`), honoured only before LEGACY_URL_TOKEN_UNTIL.
+
+    After that UTC date it is ignored, as if absent (media tickets `?t=` replace it). Each use is
+    logged so the switch-off can be checked against real traffic.
+    """
+    if not token:
+        return None
+    if (now or datetime.now(timezone.utc)).date() >= settings.LEGACY_URL_TOKEN_UNTIL:
+        return None
+    log.warning("legacy ?token= media URL used (accepted until %s)", settings.LEGACY_URL_TOKEN_UNTIL)
+    return token
 
 
 async def get_current_user(
@@ -95,7 +113,7 @@ async def get_current_user_optional_token_or_query(
         ticket_user = read_ticket(t, MEDIA_SCOPE)
         user_id = str(ticket_user) if ticket_user else None
     elif token:
-        access_token = token  # legacy: login JWT in the URL; kept so open tabs keep working
+        access_token = legacy_url_token(token)  # legacy login JWT in the URL, until the cut-off
     
     if not access_token and not t:
         return None
@@ -131,7 +149,7 @@ async def get_current_user_token_or_query(
         ticket_user = read_ticket(t, MEDIA_SCOPE)
         user_id = str(ticket_user) if ticket_user else None
     elif token:
-        access_token = token  # legacy: login JWT in the URL; kept so open tabs keep working
+        access_token = legacy_url_token(token)  # legacy login JWT in the URL, until the cut-off
         
     if not access_token and not t:
         raise HTTPException(

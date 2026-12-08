@@ -1,5 +1,6 @@
 from pydantic_settings import BaseSettings
 from functools import lru_cache
+from datetime import date
 from typing import List
 
 
@@ -15,6 +16,9 @@ class Settings(BaseSettings):
     # 安全
     SECRET_KEY: str
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 天
+    # Q15: the login JWT in a media URL (?token=) is accepted before this UTC date only; media
+    # tickets (?t=) replace it. Decided 2026-12-09, two weeks for tabs opened before the change.
+    LEGACY_URL_TOKEN_UNTIL: date = date(2026, 12, 22)
     ALGORITHM: str = "HS256"
     
     # CORS

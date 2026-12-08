@@ -56,7 +56,15 @@ r = c.get(f"/books/{txt}/chapters/{ch}/text", headers=H); check("chapter text", 
 r = c.get(f"/books/{txt}/chapters/{ch}/alignment", headers=H); check("chapter alignment", r.status_code == 200)
 r = c.get(f"/books/{txt}/chapters/{ch}/audio", headers={**H, "Range": "bytes=0-99"}); check("audio with header (Range)", r.status_code == 206 and len(r.content) == 100, r.status_code)
 r = c.get(f"/books/{txt}/chapters/{ch}/audio", params={"t": T}); check("audio with media ticket", r.status_code == 200)
-r = c.get(f"/books/{txt}/chapters/{ch}/audio", params={"token": tok}); check("audio with legacy ?token=", r.status_code == 200)
+import datetime as _dt
+import os as _os
+# Q15: ?token= in URLs is honoured before LEGACY_URL_TOKEN_UNTIL only (same env var as the backend).
+_cut = _dt.date.fromisoformat(_os.environ.get("LEGACY_URL_TOKEN_UNTIL", "2026-12-22"))
+_legacy_ok = _dt.datetime.now(_dt.timezone.utc).date() < _cut
+r = c.get(f"/books/{txt}/chapters/{ch}/audio", params={"token": tok})
+check(f"audio with legacy ?token= ({'accepted' if _legacy_ok else 'refused'} before/after {_cut})", r.status_code == (200 if _legacy_ok else 401), r.status_code)
+r = c.get(f"/books/{ep}/epub_content/OEBPS/ch1.xhtml", params={"token": tok})
+check("epub content with legacy ?token= follows the same cut-off", r.status_code == (200 if _legacy_ok else 401), r.status_code)
 r = c.get(f"/books/{txt}/chapters/{ch}/audio"); check("audio without credential 401", r.status_code == 401, r.status_code)
 r = c.get(f"/books/{txt}/cover", params={"t": T}); check("cover with ticket", r.status_code == 200 and r.headers["content-type"].startswith("image"), r.status_code)
 r = c.get(f"/books/{ep}/epub/manifest", headers=H); check("epub manifest", r.status_code == 200)

@@ -15,6 +15,7 @@ Run｜运行：`docker compose exec backend python -m pytest -q tests`。Manual 
 | C-08 | 迁移 | 空库 `alembic upgrade head` | 到 `e5f6a7b8c9d0` | alembic | manual（2026-12-08） |
 
 | C-09 | 全接口回归 | 本地栈 | 认证、两种上传、阅读、音频、EPUB、进度、书签、标签、分享、活动、HearYoutube + worker 全流程、删除 | 全部 | `tests/e2e_regression.py`（2026-12-08：59/59） |
+| C-10 | 旧链接截止日 | `?token=` 访问章节音频/EPUB | 截止日前 200；截止日后 401；`?t=` 票据和 Cookie 不受影响 | `deps.py::legacy_url_token` | `tests/test_hyt_unit.py::test_legacy_url_token_is_honoured_only_before_the_cut_off`；`tests/e2e_regression.py`（`LEGACY_URL_TOKEN_UNTIL` 设到过去再跑一次） |
 
 ## Abnormal｜异常
 | ID | Name | Input | Expected | Mechanism | Test |

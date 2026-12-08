@@ -1361,6 +1361,7 @@ async def get_epub_manifest(
 
 from fastapi import Cookie, Query
 from app.utils.security import decode_token
+from app.utils.deps import legacy_url_token
 
 @router.get("/{book_id}/epub_content/{file_path:path}", summary="获取 EPUB 内容文件")
 async def get_epub_content(
@@ -1377,7 +1378,7 @@ async def get_epub_content(
         ticket_user = read_ticket(ticket, MEDIA_SCOPE)
         user_id = str(ticket_user) if ticket_user else None
     else:
-        token = token_query or token_cookie
+        token = legacy_url_token(token_query) or token_cookie
         if not token:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,

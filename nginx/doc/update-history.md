@@ -8,3 +8,8 @@
 - **What**：`/_hyt_media/hyt/` internal + `/media/books/hyt/` 404；compose 给 backend 传 `HYT_*`。
 - **Why**：媒体需要鉴权但要 nginx 原生发送（Range、性能）→ X-Accel；HearYoutube 只给登录用户（作者决定，版权风险控制）。
 - **Rejected**：改宿主机 nginx 放大上传上限（VPS 规则不允许动其他站点配置）。
+
+## Era 4 — scheduled ops tasks（2026-12-09）
+- **What**：`ops/run_due.sh` 到期任务执行器 + `ops/SCHEDULED.md` 登记表。起因：作者要求"以后要做的事立刻安排、做过的事有记录有闭环"。
+- **Design**：任务文件名带日期，到期执行一次；漏跑补跑；失败次日重试，最多 3 次；每次运行写日志并自动追加 `CHANGES.md`；改服务器的任务前后都跑 T01/T02；`--status` 一眼看全部状态和执行器心跳。
+- **Rejected**：`at` 命令（重启后可能丢、没有执行记录）；一次性 systemd timer（不进 git、看不到状态）；只写提醒（靠记忆，不闭环）。

@@ -73,3 +73,16 @@ def test_general_media_ticket_scope_and_expiry():
     assert read_ticket(ticket, MEDIA_SCOPE, now + timedelta(hours=25)) is None  # expired
     assert read_ticket("not.a.ticket", MEDIA_SCOPE, now) is None
     assert read_ticket("garbage", MEDIA_SCOPE, now) is None
+
+
+def test_legacy_url_token_is_honoured_only_before_the_cut_off(monkeypatch):
+    from datetime import date, datetime, timezone
+    from app.config import settings
+    from app.utils.deps import legacy_url_token
+    monkeypatch.setattr(settings, "LEGACY_URL_TOKEN_UNTIL", date(2026, 12, 22))
+    before = datetime(2026, 12, 21, 23, 59, tzinfo=timezone.utc)
+    after = datetime(2026, 12, 22, 0, 0, tzinfo=timezone.utc)
+    assert legacy_url_token("jwt", before) == "jwt"
+    assert legacy_url_token("jwt", after) is None
+    assert legacy_url_token(None, before) is None
+    assert legacy_url_token("", before) is None

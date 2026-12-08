@@ -22,6 +22,16 @@
 | `/` | frontend |
 | `/dk/` | dk-english 应用（sub_filter 改写路径） |
 
+## Scheduled tasks｜定时任务（`ops/`）
+| 项 | 值 |
+|---|---|
+| 执行器 | `ops/run_due.sh`，部署用户的 crontab：`17 3 * * *`（UTC） |
+| 任务 | `ops/due/YYYY-MM-DD_<slug>.sh`，公共函数在 `ops/due_lib.sh`（T01/T02、AR 健康检查） |
+| 状态 | `ops-state/`（不进 git）：`<slug>.done/.failed/.attempts`、`heartbeat` |
+| 记录 | `logs/scheduled.log`、`logs/scheduled-<slug>-<n>.log`、`CHANGES.md` |
+| 查看 | `ops/run_due.sh --status` |
+| 登记表 | `ops/SCHEDULED.md` |
+
 ## Deploy｜部署（VPS，每一步都不能省）
 1. 读服务器 `~/CLAUDE.md` 与 `~/VPS-ENVIRONMENT.md`；`free -h; df -h /; docker ps`。
 2. **基线**：跑服务器规则里规定的业务冒烟测试（T01 + T02），必须全 PASS，否则停止。

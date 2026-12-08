@@ -11,7 +11,7 @@
 |---|---|---|
 | G-01 | 没有后端集成测试框架（只有 `tests/test_hyt_unit.py`） | 现在用本地 docker 栈手动验证（见 test-suite） |
 | G-02 | `_storage()` 每次遍历目录求大小 | 视频数 < 100 时可以忽略 |
-| G-03 | 后端仍接受旧的 `?token=<JWT>`（前端 2026-12-08 起已不再发送） | 过一两周确认日志里没有 `token=` 后删除兼容代码（`deps.py`、`books.py::get_epub_content`） |
+| G-03 | 旧的 `?token=<JWT>` 兼容代码还在 | 2026-12-22 起已由 `LEGACY_URL_TOKEN_UNTIL` 自动停用（Q15，2026-12-09 部署）；SCH-02 验证通过后删除 `deps.py::legacy_url_token` 及其调用和该配置项（SCH-03） |
 
 ## Ideas
 | ID | Idea |

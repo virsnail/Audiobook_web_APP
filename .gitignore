@@ -160,3 +160,6 @@ backups/
 
 docs/CLOUD_DEPLOYMENT.md
 calibre-web/
+
+# Scheduled-task state on the server (ops/run_due.sh)
+ops-state/

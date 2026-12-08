@@ -11,6 +11,11 @@ Derived from `git log -- backend/`.｜由 git 历史整理。
 ## Era 3 — tags｜标签（2026-04-09 → 05-19）
 `9502a3d` 书籍标签（每用户命名空间）；`3491733` 删书时先删 book_tags；`fc65de3` 上传上限 1.67 GB。原因未知 — 待作者确认：为什么上传上限是 1717M 这个值。
 
+## Era 6 — legacy URL token cut-off (2026-12-09)
+- **What**：Q15（作者 2026-12-09 批准）：`?token=<登录 JWT>` 的媒体链接只在 `LEGACY_URL_TOKEN_UNTIL`（默认 2026-12-22，UTC）之前接受，之后等同于没带凭据。三处入口共用 `deps.py::legacy_url_token`；EPUB iframe 用的 Cookie 不受影响。每次使用都记一条 warning，可以对照真实流量。
+- **Why a date switch**：今天部署、今天测完，到期不需要再部署；到期验证由定时任务 SCH-02 自动完成（见 `ops/SCHEDULED.md`）。
+- **Verify**：单元测试 16 个；`tests/e2e_regression.py` 按日期判断预期，截止日前后（用环境变量把截止日设到过去）各跑一遍，均 60/60。
+
 ## Era 5 — dependency security (2026-12-08)
 - **What**：Dependabot 报 116 个告警。线上容器实测 9 个有漏洞的包：starlette 0.38.6（14）、python-multipart 0.0.12（14）、python-jose 3.3.0（6，含无修复的）、ecdsa（无修复）、pymdown-extensions、aiosmtplib、markdown、orjson、pytest。升级为 FastAPI 0.165.2 / Starlette 1.10.0 / python-multipart 0.0.34 / aiosmtplib 5.1.3 / pytest 9.2.0；python-jose → PyJWT 2.15.1（ecdsa 随之移除）；删除从未被代码引用的 markdown、pymdown-extensions、orjson。升级后 pip-audit 0 个漏洞。
 - **Verify**：`tests/e2e_regression.py` 59/59；路由集合与旧版本完全一致；python-jose 签发的令牌被 PyJWT 接受；aiosmtplib 5 调用方式兼容。
