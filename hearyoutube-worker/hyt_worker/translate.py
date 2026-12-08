@@ -168,7 +168,8 @@ class TranslatorsLibTranslator:
         try:
             import translators as ts  # imported lazily: it probes the network on import
         except ImportError as e:
-            raise RuntimeError("translators is not installed: pip install '.[legacy-translators]'") from e
+            raise RuntimeError("translators is not installed (removed on purpose: it pulls in js2py, which has an "
+                               "unfixed sandbox-escape advisory); pip install translators only if you accept that") from e
 
         out = []
         for t in texts:

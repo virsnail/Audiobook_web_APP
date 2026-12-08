@@ -14,6 +14,7 @@ Derived from `git log -- backend/`.｜由 git 历史整理。
 ## Era 5 — dependency security (2026-12-08)
 - **What**：Dependabot 报 116 个告警。线上容器实测 9 个有漏洞的包：starlette 0.38.6（14）、python-multipart 0.0.12（14）、python-jose 3.3.0（6，含无修复的）、ecdsa（无修复）、pymdown-extensions、aiosmtplib、markdown、orjson、pytest。升级为 FastAPI 0.165.2 / Starlette 1.10.0 / python-multipart 0.0.34 / aiosmtplib 5.1.3 / pytest 9.2.0；python-jose → PyJWT 2.15.1（ecdsa 随之移除）；删除从未被代码引用的 markdown、pymdown-extensions、orjson。升级后 pip-audit 0 个漏洞。
 - **Verify**：`tests/e2e_regression.py` 59/59；路由集合与旧版本完全一致；python-jose 签发的令牌被 PyJWT 接受；aiosmtplib 5 调用方式兼容。
+- **Transitive floors**：`requirements.txt` 末尾加了 aiohttp/anyio/certifi/idna 的最低安全版本。线上本来就是更高版本，加它是为了让任何一次新构建都不可能解析到有漏洞的旧版（osv-scanner 对未加下限的文件会推算出旧版本并告警）。
 - **Note**：FastAPI 0.165 起 `app.routes` 里是 `_IncludedRouter` 对象而不是逐条路由——不要用 `app.routes` 列路由，用 `/openapi.json`。
 
 ## Era 4 — HearYoutube（2026-12-08）
