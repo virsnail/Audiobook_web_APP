@@ -23,7 +23,8 @@ from pathlib import Path
 from .api import ApiClient
 from .download import DownloadError
 from .pipeline import build_package, upload_files
-from .translate import CachedTranslator, make_translator
+from .llm import LlmLesson
+from .translate import CachedTranslator, RateLimited, make_translator
 
 def _app_dir() -> Path:
     """The project folder (holds .env, work/, logs/, nltk_data/).
@@ -42,6 +43,7 @@ def _app_dir() -> Path:
 
 ROOT = _app_dir()
 MAX_JOBS_PER_RUN = 3
+RATE_LIMIT_WAIT = 3 * 3600  # seconds to wait after HTTP 429 before the job is tried again
 
 
 def load_env(path: Path) -> None:
@@ -105,7 +107,7 @@ def process_job(api: ApiClient, job: dict, cfg: dict) -> None:
         package = build_package(
             job["url"], work, _translator(cfg, work), cfg["nltk"],
             max_height=int(job.get("max_height") or cfg["max_height"]),
-            js_runtimes=cfg["js"], progress=progress,
+            js_runtimes=cfg["js"], progress=progress, llm=_llm(work),
         )
         names = upload_files(package)
         total = sum((work / n).stat().st_size for n in names)
@@ -131,6 +133,9 @@ def process_job(api: ApiClient, job: dict, cfg: dict) -> None:
         })
         log.info("job %s done: %d segments", job_id, len(package["segments"]))
         shutil.rmtree(work, ignore_errors=True)
+    except RateLimited as e:
+        log.warning("job %s rate limited, backing off %ss: %s", job_id, RATE_LIMIT_WAIT, e)
+        api.fail(job_id, str(e), retryable=True, retry_after=RATE_LIMIT_WAIT, rate_limited=True)
     except DownloadError as e:
         log.error("job %s download failed: %s", job_id, e)
         msg = str(e)
@@ -168,11 +173,21 @@ def _translator(cfg: dict, work: Path) -> CachedTranslator:
     return CachedTranslator(make_translator(cfg["translators"]), work / "translations.json")
 
 
+def _llm(work: Path) -> LlmLesson | None:
+    """The optional LLM, only when HYT_LLM_API_KEY is set (the key is never logged)."""
+    key = os.environ.get("HYT_LLM_API_KEY", "").strip()
+    base, model = os.environ.get("HYT_LLM_BASE_URL", "").strip(), os.environ.get("HYT_LLM_MODEL", "").strip()
+    if not (key and base and model):
+        return None
+    return LlmLesson(base, model, key, work / "lesson.json",
+                     pause=float(os.environ.get("HYT_LLM_PAUSE", "8")))
+
+
 def cmd_local(url: str, out: str) -> int:
     cfg = _settings()
     pkg = build_package(url, Path(out), _translator(cfg, Path(out)), cfg["nltk"],
                         max_height=cfg["max_height"], js_runtimes=cfg["js"],
-                        progress=lambda s, m: logging.info("[%s] %s", s, m))
+                        progress=lambda s, m: logging.info("[%s] %s", s, m), llm=_llm(Path(out)))
     logging.info("built %d segments, zh audio: %s", len(pkg["segments"]), pkg["zh_audio"])
     return 0
 

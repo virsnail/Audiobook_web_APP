@@ -182,3 +182,82 @@ def test_translator_spec_parsing():
     from hyt_worker.translate import make_translator
     assert make_translator("google-gtx,translators:bing,translators").name == \
         "google-gtx+translators-bing+translators-google"
+
+
+def test_http_429_stops_at_once_and_marks_the_chain_rate_limited():
+    import httpx
+    import pytest
+    from hyt_worker.translate import FallbackTranslator, GoogleGtxTranslator, RateLimited
+
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(429)
+
+    g = GoogleGtxTranslator(pause=0)
+    g.client = httpx.Client(transport=httpx.MockTransport(handler))
+    with pytest.raises(RateLimited):
+        FallbackTranslator([g, _Broken()]).translate_batch(["hello"])
+    assert len(calls) == 1  # no hammering after a 429
+
+
+def _fake_llm(tmp_path, handler):
+    import httpx
+    from hyt_worker.llm import LlmLesson
+    llm = LlmLesson("https://llm.example/v1", "m", "k", tmp_path / "lesson.json", batch=2, pause=0)
+    llm.client = httpx.Client(transport=httpx.MockTransport(handler))
+    return llm
+
+
+def test_llm_lesson_parses_batches_caches_and_leaves_failures_to_the_fallback(tmp_path):
+    import httpx
+    calls = []
+
+    def handler(request):
+        items = json.loads(json.loads(request.content)["messages"][1]["content"])["items"]
+        calls.append(len(items))
+        if len(calls) == 2:
+            return httpx.Response(500)
+        out = {"items": [{"id": x["id"], "zh": "中" + x["en"], "kw": {w: "义" for w in x["kw"]}} for x in items]}
+        return httpx.Response(200, json={"choices": [{"message": {"content": "```json\n" + json.dumps(out) + "\n```"}}]})
+
+    texts = ["a", "b", "c", "d"]
+    got = _fake_llm(tmp_path, handler).run(texts, [["Run"], [], [], []])
+    assert got[0] == {"zh": "中a", "kw": {"run": "义"}} and got[1]["zh"] == "中b"
+    assert got[2] is None and got[3] is None  # second batch failed: left to the plain translators
+    # A retry only asks for what is missing.
+    again = _fake_llm(tmp_path, lambda r: handler(r) if False else httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({"items": [{"id": 2, "zh": "中c", "kw": {}}, {"id": 3, "zh": "中d", "kw": {}}]})}}]}))
+    assert [x["zh"] for x in again.run(texts, [[], [], [], []])] == ["中a", "中b", "中c", "中d"]
+
+
+def test_build_package_mixes_llm_results_with_the_plain_fallback(tmp_path, monkeypatch):
+    import os
+    import pytest
+    from hyt_worker import pipeline
+    from hyt_worker.download import Downloaded
+
+    nltk_dir = Path(os.environ.get("HYT_NLTK_DIR", Path(__file__).parent.parent / "nltk_data"))
+    if not (nltk_dir / "taggers").exists():
+        pytest.skip("NLTK data not downloaded (set HYT_NLTK_DIR)")
+    work = tmp_path / "w"
+    work.mkdir()
+    sentences = ["We should negotiate carefully with stubborn investors today.",
+                 "Then the fragile market collapsed overnight.",
+                 "Ambitious founders rarely sleep well at night."]
+    events = [{"tStartMs": i * 30000, "dDurationMs": 4000, "segs": [{"utf8": s}]} for i, s in enumerate(sentences)]
+    (work / "en.json3").write_text(json.dumps({"events": events}))
+    monkeypatch.setattr(pipeline, "download_all", lambda *a, **k: Downloaded(
+        "vid", "T", "C", 95.0, has_zh_audio=True, en_caption_kind="manual", has_zh_captions=False))
+
+    class FakeLlm:
+        name = "llm:fake"
+
+        def run(self, en, kw):  # finishes only the first chunk, with an in-context meaning
+            return [{"zh": "LLM译文", "kw": {w.lower(): "语境义" for w in kw[0]}}] + [None] * (len(en) - 1)
+
+    pkg = pipeline.build_package("u", work, _Upper(), nltk_dir, llm=FakeLlm())
+    segs = json.loads((work / "segments.json").read_text())["segments"] if (work / "segments.json").exists() else pkg["segments"]
+    assert segs[0]["zh"] == "LLM译文" and all(k["zh"] == "语境义" for k in segs[0]["kw"])
+    assert segs[1]["zh"] == sentences[1].upper()  # fallback translated the rest
+    assert all(k["zh"] for s in segs[1:] for k in s["kw"])  # fallback keyword meanings filled

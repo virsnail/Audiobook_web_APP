@@ -23,6 +23,7 @@
 | Segmentation | 自写规则（`segment.py`） | 无模型、无网络；ASR 字幕自带标点、`>>` 说话人标记、逐词时间 | 无标点的长段只能按停顿切 | VPS/NAS 都没有 LLM（作者 2026-12-08 说明） |
 | POS tagging | NLTK perceptron + WordNet | 纯 Python，NAS 能跑 | 准确度低于 spaCy | glibc 2.23 装不了 spaCy 依赖 |
 | Word rarity | wordfreq Zipf | 离线静态词频 | 2023 年后不再更新（数据静态，风险低） | 无更好的离线替代 |
+| LLM（可选） | `llm.py::LlmLesson`，任意 OpenAI 兼容接口（`HYT_LLM_BASE_URL/MODEL/API_KEY`）；一次调用同时给出整段译文和关键词语境义，每批 20 段，缓存 `work/<id>/lesson.json` | 译文更自然；关键词按语境解释 | 需要作者申请 key；免费额度有限（Groq 约每天 20 万 token，一个 2 小时视频约用一半） | 作者同意 Q09b（2026-12-08）；没配 key 时完全不启用；失败的批次交给下面的免费翻译 |
 | Translation | `CachedTranslator` 包住 `FallbackTranslator`：`GoogleGtxTranslator` → `translators:bing` → `translators:alibaba` | 免费、无 key；Google 批量请求，一个视频十几次；已完成的翻译每 40 条存进 `work/<id>/translations.json`，重试只补缺的 | Google 端点非官方，家里 IP 会被 429 限流（2026-12-08 实测）；Bing/Alibaba 逐句翻译较慢（约 2–6 s/句） | 作者要求 translators 保底；Bing/Alibaba 不受 Google 限流影响；接口 `Translator.translate_batch` 便于将来换免费 LLM |
 | Chinese audio fallback | Edge-TTS `zh-CN-XiaoxiaoNeural` | 免费、AR 已在用 | 需要联网 | 视频没有 YouTube 中文配音时使用 |
 | Upload | httpx，8 MiB 分块 + 断点续传 + sha256 | 宿主机 nginx 单请求上限 20 MB；可续传 | 请求数多 | 不改宿主机 nginx（VPS 规则） |
@@ -30,6 +31,6 @@
 ## Failure model｜故障模型
 - YouTube 机器人校验 → `fail(retryable=False)`，任务失败，停下问作者（RL2）。
 - 其他下载/翻译/网络错误 → `fail(retryable=True)`：后端退避后重新排队，最多 3 次。
-- 翻译被限流：换下一个翻译服务；全部失败 → 可重试失败，已完成的翻译保留在缓存里。
+- 翻译被限流：Google 一收到 429 立刻停（不连续重试），换下一个服务；全部失败且有限流 → `RateLimited` → 报告 `rate_limited`，任务 3 小时后再试且不计尝试次数（K-01）；已完成的翻译保留在缓存里。
 - NAS 断电/重启：处理中的任务 30 分钟无心跳后被重新领取；`work/` 里已下载的文件被复用。
 - 家庭网络故障切到 4G 备份时也会下载（见 backlog G-02）。

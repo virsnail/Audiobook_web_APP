@@ -80,5 +80,9 @@ class ApiClient:
         r = self._call("POST", f"/jobs/{job_id}/complete", json=payload)
         r.raise_for_status()
 
-    def fail(self, job_id: str, error: str, retryable: bool) -> None:
-        self._call("POST", f"/jobs/{job_id}/fail", json={"error": error[:2000], "retryable": retryable})
+    def fail(self, job_id: str, error: str, retryable: bool, retry_after: int | None = None,
+             rate_limited: bool = False) -> None:
+        body = {"error": error[:2000], "retryable": retryable, "rate_limited": rate_limited}
+        if retry_after:
+            body["retry_after"] = retry_after
+        self._call("POST", f"/jobs/{job_id}/fail", json=body)

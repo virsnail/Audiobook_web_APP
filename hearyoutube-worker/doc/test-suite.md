@@ -19,6 +19,9 @@ Run｜运行：`uv sync && .venv/bin/python -m pytest -q`（`tests/test_worker.p
 | C-13 | 安装后找到项目目录 | `pip install .` 到 venv | `.env`、work、logs 在 venv 的上一级目录 | `main.py::_app_dir` | `test_app_dir_is_the_folder_holding_the_venv_when_installed` |
 | C-14 | 翻译缓存 | 第 2 批失败 | 第 1 批已存盘；重试只翻译缺的 | `translate.py::CachedTranslator` | `test_cached_translator_keeps_finished_batches_across_a_failure` |
 | C-15 | 翻译链配置 | `google-gtx,translators:bing,translators` | 三个后端按序 | `translate.py::make_translator` | `test_translator_spec_parsing` |
+| C-16 | 429 立即停止 | Google 返回 429 | 只请求 1 次，整条链抛 `RateLimited` | `translate.py::GoogleGtxTranslator._one` | `test_http_429_stops_at_once_and_marks_the_chain_rate_limited` |
+| C-17 | LLM 分批与缓存 | 第 2 批 500 | 第 1 批保留，失败的为 None；重试只补缺 | `llm.py::LlmLesson.run` | `test_llm_lesson_parses_batches_caches_and_leaves_failures_to_the_fallback` |
+| C-18 | LLM 与免费翻译合并 | LLM 只完成第 1 段 | 第 1 段用 LLM 译文和语境义，其余用后备翻译 | `pipeline.py::build_package` | `test_build_package_mixes_llm_results_with_the_plain_fallback`（需要 NLTK 数据） |
 | C-12 | 端到端上传 | 本地 docker 栈 | 服务器文件 sha256 与原件相同（RL1） | `api.py` + backend | manual（2026-12-08 通过） |
 
 ## Abnormal｜异常

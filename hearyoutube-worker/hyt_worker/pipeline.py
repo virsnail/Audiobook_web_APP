@@ -12,6 +12,7 @@ from .captions import parse_json3
 from .download import Downloaded, download_all
 from .keywords import KeywordPicker
 from .segment import chunk_bounds, chunk_text, group_chunks, split_sentences
+from .llm import LlmLesson
 from .translate import Translator
 
 log = logging.getLogger(__name__)
@@ -54,6 +55,7 @@ def build_package(
     max_height: int = 480,
     js_runtimes: dict | None = None,
     progress: Progress = lambda stage, msg: None,
+    llm: LlmLesson | None = None,
 ) -> dict:
     progress("downloading", "Downloading video, audio and captions｜下载视频、音频和字幕")
     dl: Downloaded = download_all(url, work, max_height=max_height, js_runtimes=js_runtimes)
@@ -67,17 +69,30 @@ def build_package(
     bounds = chunk_bounds(chunks, duration)
     en_texts = [chunk_text(c) for c in chunks]
 
-    progress("translating", f"Translating {len(chunks)} chunks ({translator.name})｜翻译 {len(chunks)} 段")
-    zh_texts = translator.translate_batch(en_texts)
-
     progress("keywords", "Picking key words｜提取关键词")
     picker = KeywordPicker(nltk_dir)
     kws = [picker.pick(t) for t in en_texts]
-    lemmas = sorted({k.lemma for ks in kws for k in ks})
-    lemma_zh = dict(zip(lemmas, translator.translate_batch(lemmas)))
-    for ks in kws:
+
+    # 1) Optional LLM: translation + in-context keyword meanings. 2) Whatever it did not finish
+    # goes through the plain translator chain (keywords then get dictionary-style meanings).
+    lesson: list[dict | None] = [None] * len(en_texts)
+    if llm is not None:
+        progress("translating", f"Translating {len(chunks)} chunks ({llm.name})｜翻译 {len(chunks)} 段")
+        lesson = llm.run(en_texts, [[k.word for k in ks] for ks in kws])
+    missing = [i for i, x in enumerate(lesson) if x is None]
+    zh_texts = [x["zh"] if x else "" for x in lesson]
+    names = [translator.name] + ([llm.name] if llm is not None and len(missing) < len(lesson) else [])
+    if missing:
+        progress("translating", f"Translating {len(missing)} chunks ({translator.name})｜翻译 {len(missing)} 段")
+        for i, zh in zip(missing, translator.translate_batch([en_texts[i] for i in missing])):
+            zh_texts[i] = zh
+
+    need = sorted({k.lemma for i, ks in enumerate(kws) for k in ks
+                   if not (lesson[i] and lesson[i]["kw"].get(k.word.lower()))})
+    lemma_zh = dict(zip(need, translator.translate_batch(need))) if need else {}
+    for i, ks in enumerate(kws):
         for k in ks:
-            k.zh = lemma_zh.get(k.lemma, "")
+            k.zh = (lesson[i]["kw"].get(k.word.lower()) if lesson[i] else "") or lemma_zh.get(k.lemma, "")
 
     zh_yt = _zh_caption_texts(work / "zh.json3", bounds) if dl.has_zh_captions else None
 
@@ -120,7 +135,7 @@ def build_package(
         "channel": dl.channel,
         "duration": duration,
         "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "translator": translator.name,
+        "translator": "+".join(reversed(names)),
         "zh_audio": "dub" if dl.has_zh_audio else "tts",
         "en_captions": dl.en_caption_kind,
         "files": files,

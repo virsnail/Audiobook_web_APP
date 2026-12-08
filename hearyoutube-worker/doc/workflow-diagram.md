@@ -12,9 +12,14 @@ flowchart TD
   P --> D["download.py::download_all<br/>video.mp4 / en.m4a / zh.m4a / json3 / thumb"]
   D -- "DownloadError (机器人校验)" --> FN["api.fail retryable=False"]
   D --> S["captions.py::parse_json3 → segment.py::split_sentences → group_chunks → chunk_bounds"]
-  S --> T["translate.py::FallbackTranslator.translate_batch (段落)"]
-  T --> K["keywords.py::KeywordPicker.pick → 关键词词元翻译"]
-  K --> Z{"有 zh.m4a?"}
+  S --> K["keywords.py::KeywordPicker.pick"]
+  K --> LL{"配置了 LLM key?"}
+  LL -- 是 --> L["llm.py::LlmLesson.run：译文 + 关键词语境义"]
+  LL -- 否 --> T
+  L -- "未完成的段" --> T["translate.py::CachedTranslator → FallbackTranslator（段落 + 关键词词元）"]
+  L --> Z
+  T -- "全部被限流 RateLimited" --> RL["api.fail rate_limited, retry_after 3 h"]
+  T --> Z{"有 zh.m4a?"}
   Z -- 否 --> TTS["tts.py::synthesize → zh_tts.mp3 + 每段 tts 区间"]
   Z -- 是 --> W
   TTS --> W["pipeline.py::build_package 写 segments.json"]

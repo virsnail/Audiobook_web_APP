@@ -43,13 +43,17 @@ def _batches(texts: list[str], limit: int = MAX_BATCH_CHARS) -> list[list[int]]:
     return out
 
 
+class RateLimited(RuntimeError):
+    """The service said "too many requests" (HTTP 429). Stop asking; the job waits hours, not seconds."""
+
+
 class GoogleGtxTranslator:
     """Google Translate's free web endpoint (the same one `translators` uses), called directly."""
 
     name = "google-gtx"
     URL = "https://translate.googleapis.com/translate_a/single"
 
-    def __init__(self, target: str = "zh-CN", pause: float = 1.0) -> None:
+    def __init__(self, target: str = "zh-CN", pause: float = 3.0) -> None:
         self.target = target
         self.pause = pause  # polite delay between requests
         self.client = httpx.Client(timeout=30, headers={"User-Agent": "Mozilla/5.0"})
@@ -62,6 +66,9 @@ class GoogleGtxTranslator:
                     params={"client": "gtx", "sl": "en", "tl": self.target, "dt": "t"},
                     data={"q": text},
                 )
+                if r.status_code == 429:
+                    # Respect the limit: no quick retries, the whole job backs off for hours.
+                    raise RateLimited("google-gtx: HTTP 429 Too Many Requests")
                 r.raise_for_status()
                 return "".join(part[0] for part in r.json()[0] if part and part[0])
             except (httpx.HTTPError, ValueError, IndexError, TypeError) as e:
@@ -125,6 +132,7 @@ class FallbackTranslator:
         if not texts:
             return []
         last: Exception | None = None
+        limited = False
         for t in self.chain:
             try:
                 out = t.translate_batch(texts)
@@ -133,6 +141,9 @@ class FallbackTranslator:
             except Exception as e:  # noqa: BLE001 - any backend failure means "try the next one"
                 log.warning("translator %s failed: %s", t.name, e)
                 last = e
+                limited |= isinstance(e, RateLimited)
+        if limited:
+            raise RateLimited(f"all translators failed, rate limited: {last}")
         raise RuntimeError(f"all translators failed: {last}")
 
 
