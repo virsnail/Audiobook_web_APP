@@ -7,7 +7,7 @@
 |---|---|
 | Container｜容器 | `audiobook_frontend`（node:22-slim，adapter-node，端口 3000，仅 compose 网络内） |
 | Build｜构建 | pnpm 11（Dockerfile 固定）；本机 `npx pnpm@11 run build` |
-| Base path | `svelte.config.js` → `paths.base = '/ar'`；API 用绝对路径 `/api`（不带 `/ar`） |
+| Base path | `vite.config.ts` → `sveltekit({ paths: { base: '/ar' } })`（SvelteKit 3 起不再有 `svelte.config.js`）；API 用绝对路径 `/api`（不带 `/ar`） |
 | Auth | `localStorage` 的 `audiobook_token` / `audiobook_user`；HearYoutube 页面 `ssr = false` |
 | Media ticket｜媒体票据 | `authStore.ensureMediaTicket()`（页面加载和登录时；剩余 < 12 h 才更新，避免播放中途换 URL），存 `audiobook_media_ticket`；`authStore.mediaUrl(url)` 给音频/封面/EPUB 加 `?t=`，没有票据时返回空串，票据到了自动更新 |
 | Device storage｜本机存储 | `hyt_prefs_v1`（N、M、X0、Xch、中文字幕、模式）；`hyt_pos_<bookId>`（`{state, t, source}`，每次阶段变化和暂停时立即写） |
@@ -26,5 +26,6 @@ Keyword panel shows segment `k` = current segment, or the next one as soon as th
 ## Stack｜技术栈
 | Part | Choice | Why |
 |---|---|---|
-| Framework | SvelteKit 2 + Svelte 5 runes + Tailwind 3 | 原有选择 |
+| Framework | SvelteKit 3.5.0 + Svelte 5.60 runes + Vite 8.4.1 + TypeScript 6 + Tailwind 3 | 框架选择原有。2026-12-08 从 SvelteKit 2 升级以清除最后 5 个安全告警；版本精确锁定（无 `^`），经 issue 核查无影响本应用的未关闭回归。代码里 `$lib` 改为 `#lib/…ts`（`package.json` 的 `imports`） |
+| Node | node:22-slim（实测 22.23），SvelteKit 3 要求 ≥ 22.17 | 换镜像前先核对版本 |
 | Engine tests | `node --test tests/`（Node ≥ 22.18 直接运行 TS） | 不引入 vitest 依赖 |

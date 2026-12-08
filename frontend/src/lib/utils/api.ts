@@ -2,8 +2,8 @@
  * API 工具函数
  */
 
-import { authStore } from '$lib/stores/auth.svelte.ts';
-import { browser } from '$app/environment';
+import { authStore } from '#lib/stores/auth.svelte.ts';
+import { browser } from '$app/env';
 
 const API_BASE = '/api';
 
@@ -15,7 +15,7 @@ async function request<T>(
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...authStore.getAuthHeader(),
-    ...(options.headers as Record<string, string> || {})
+    ...options.headers as Record<string, string> || {}
   };
   
   // 如果是 FormData，不设置 Content-Type（让浏览器自动设置）
@@ -124,10 +124,7 @@ export async function logout(): Promise<{ message: string }> {
 // 记录前端活动
 export async function logActivity(action: string, details?: Record<string, any>): Promise<void> {
   // 不等待日志记录结果，避免阻塞 UI
-  request('/activity/log', {
-    method: 'POST',
-    body: JSON.stringify({ action, details }),
-  }).catch(e => console.error('Log activity failed', e));
+  request('/activity/log', { method: 'POST', body: JSON.stringify({ action, details }) }).catch((e) => console.error('Log activity failed', e));
 }
 
 
@@ -157,20 +154,9 @@ export interface Book {
   tags: BookTagInfo[];
 }
 
-export interface BookListResponse {
-  books: Book[];
-  total: number;
-}
-
-export interface ChapterMeta {
-  id: string;
-  duration: number;
-}
-
-export interface BookManifest {
-  chapters: ChapterMeta[];
-  totalDuration: number;
-}
+export interface BookListResponse { books: Book[]; total: number }
+export interface ChapterMeta { id: string; duration: number }
+export interface BookManifest { chapters: ChapterMeta[]; totalDuration: number }
 
 // 获取书籍列表（支持标签筛选和排序）
 export async function getBooks(options?: {

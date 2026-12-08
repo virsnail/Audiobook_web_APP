@@ -9,10 +9,10 @@
    */
 
   import { onMount, tick, untrack } from "svelte";
-  import AudioPlayerEpub from "$lib/components/AudioPlayerEpub.svelte";
-  import EpubContent from "$lib/components/EpubContent.svelte";
-  import { epubChaptersStore } from "$lib/stores/epub-chapters.svelte";
-  import { authStore } from "$lib/stores/auth.svelte";
+  import AudioPlayerEpub from "#lib/components/AudioPlayerEpub.svelte";
+  import EpubContent from "#lib/components/EpubContent.svelte";
+  import { epubChaptersStore } from "#lib/stores/epub-chapters.svelte.ts";
+  import { authStore } from "#lib/stores/auth.svelte.ts";
 
   interface PageData {
     bookId: string;

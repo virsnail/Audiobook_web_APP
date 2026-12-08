@@ -7,9 +7,9 @@
  * - 消除按需加载数据的异步等待
  */
 
-import { base } from '$app/paths';
-import { authStore } from '$lib/stores/auth.svelte.ts';
-import type { Chapter, ChapterMeta, BookManifest, Segment, ChapterLoadState } from '$lib/types/chapter';
+import { asset } from '$app/paths';
+import { authStore } from '#lib/stores/auth.svelte.ts';
+import type { Chapter, ChapterMeta, BookManifest, Segment, ChapterLoadState } from '#lib/types/chapter.ts';
 
 // 章节加载状态 Map
 const chapterLoadStates = $state<Map<number, ChapterLoadState>>(new Map());
@@ -23,8 +23,12 @@ let currentChapterIndex = $state(0);
 // 全书总时长
 let totalDuration = $state(0);
 
+// Dev-only sample book in static/sample. asset() only takes real files, so take one and drop its name.
+// 开发用示例书（static/sample）：asset() 只接受具体文件，取一个文件再去掉文件名。
+export const SAMPLE_BASE: string = asset('sample/ch001_text.txt').replace(/\/ch001_text\.txt$/, '');
+
 // 基础 URL
-let baseUrl = $state(`${base}/sample`);
+let baseUrl = $state<string>(SAMPLE_BASE);
 
 // 全局 segment 计数器
 let globalSegmentCounter = 0;
@@ -50,7 +54,7 @@ function setChapterData(index: number, updates: Partial<Chapter>): void {
 /**
  * 从 manifest 初始化章节数据
  */
-function initFromManifest(manifest: BookManifest, basePath: string = `${base}/sample`) {
+function initFromManifest(manifest: BookManifest, basePath: string = SAMPLE_BASE) {
   // 防止重复初始化
   if (baseUrl === basePath && chapters.length === manifest.chapters.length) {
     console.log('📚 Store already initialized for', basePath);
@@ -105,7 +109,7 @@ async function loadAllBookData(): Promise<void> {
   // 自定义并发限制
   const CONCURRENCY_LIMIT = 5;
   const queue = [...chapters]; // Create a copy to process
-  
+
   const headers = authStore.getAuthHeader();
 
   // 处理单个章节
@@ -122,7 +126,7 @@ async function loadAllBookData(): Promise<void> {
       
       const [textRes, alignRes] = await Promise.all([
         fetch(`${baseUrl}/chapters/${chapter.id}/text`, { headers }), // Update to API endpoint with headers
-        fetch(`${baseUrl}/chapters/${chapter.id}/alignment`, { headers }), // Update to API endpoint with headers
+        fetch(`${baseUrl}/chapters/${chapter.id}/alignment`, { headers }) // Update to API endpoint with headers
       ]);
 
       console.log(`📡 Text response: ${textRes.status} ${textRes.statusText}`);
@@ -229,7 +233,7 @@ function chapterToGlobalTime(chapterIndex: number, chapterTime: number): number 
 function findSegmentByGlobalId(globalId: number): { chapter: Chapter; segment: Segment } | null {
   for (const chapter of chapters) {
     if (!chapter.segments) continue;
-    const segment = chapter.segments.find(s => s.globalId === globalId);
+    const segment = chapter.segments.find((s) => s.globalId === globalId);
     if (segment) {
       return { chapter, segment };
     }
@@ -250,11 +254,25 @@ function getLoadedChapters(): Chapter[] {
 
 export const chaptersStore = {
   // State getters
-  get chapters() { return chapters; },
-  get currentChapterIndex() { return currentChapterIndex; },
-  set currentChapterIndex(v) { currentChapterIndex = v; },
-  get totalDuration() { return totalDuration; },
-  get chapterLoadStates() { return chapterLoadStates; },
+  get chapters() {
+    return chapters;
+  },
+
+  get currentChapterIndex() {
+    return currentChapterIndex;
+  },
+
+  set currentChapterIndex(v) {
+    currentChapterIndex = v;
+  },
+
+  get totalDuration() {
+    return totalDuration;
+  },
+
+  get chapterLoadStates() {
+    return chapterLoadStates;
+  },
 
   // Methods
   initFromManifest,

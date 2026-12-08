@@ -3,7 +3,7 @@
  * 使用 Svelte 5 runes
  */
 
-import { browser } from '$app/environment';
+import { browser } from '$app/env';
 
 // Token 存储键
 const TOKEN_KEY = 'audiobook_token';

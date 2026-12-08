@@ -9,7 +9,7 @@
  */
 
 import { marked } from 'marked';
-import type { Segment } from '$lib/types/alignment';
+import type { Segment } from '#lib/types/alignment.ts';
 
 /**
  * 标准化文本用于匹配

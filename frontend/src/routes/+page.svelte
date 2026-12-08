@@ -1,11 +1,8 @@
-<!--
-  首页 - 书架（含标签侧边栏 + 排序 + PlayAll）
--->
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
-  import { authStore } from "$lib/stores/auth.svelte.ts";
+  import { authStore } from "#lib/stores/auth.svelte.ts";
   import {
     getBooks,
     updateBook,
@@ -24,7 +21,7 @@
     updateBookTags,
     type Book,
     type Tag,
-  } from "$lib/utils/api";
+  } from "#lib/utils/api.ts";
 
   // 书籍列表
   let books = $state<Book[]>([]);
@@ -197,11 +194,9 @@
   }
 
   // 过滤后的标签（搜索）
-  let filteredTags = $derived(
-    tagSearchQuery
-      ? tags.filter(t => t.name.toLowerCase().includes(tagSearchQuery.toLowerCase()))
-      : tags
-  );
+  let filteredTags = $derived(tagSearchQuery
+    ? tags.filter((t) => t.name.toLowerCase().includes(tagSearchQuery.toLowerCase()))
+    : tags);
 
   // 排序变更
   function handleSortChange(newSort: string) {
@@ -273,7 +268,7 @@
   function openTagEditDialog(book: Book) {
     tagEditBookId = book.id;
     tagEditBookTitle = book.title;
-    tagEditSelectedIds = new Set((book.tags || []).map(t => t.id));
+    tagEditSelectedIds = new Set((book.tags || []).map((t) => t.id));
     tagEditNewName = "";
     tagEditSearchQuery = ""; // 每次打开时清空搜索词
     showTagEditDialog = true;
@@ -347,7 +342,7 @@
       return;
     }
     // HearYoutube 视频有自己的 N+M 播放器，不进入有声书连播列表
-    const ids = visibleBooks.filter(b => b.book_type !== "hyt").map(b => b.id);
+    const ids = visibleBooks.filter((b) => b.book_type !== "hyt").map((b) => b.id);
     if (ids.length === 0) {
       alert("没有可连播的有声书 No audiobooks to play");
       return;
@@ -365,7 +360,10 @@
   // 打开书籍（HearYoutube 视频进入自己的播放器）
   function openBook(book: Book) {
     if (book.book_type === "hyt") {
-      goto(book.processing_status === "ready" ? resolve('/hyt/[bookId]', { bookId: String(book.id) }) : resolve('/hyt'));
+      goto(book.processing_status === "ready"
+        ? resolve('/hyt/[bookId]', { bookId: String(book.id) })
+        : resolve('hyt'));
+
       return;
     }
     goto(resolve('/reader/[bookId]', { bookId: String(book.id) }));
@@ -566,10 +564,14 @@
       console.error("Logout API failed", e);
     } finally {
       authStore.logout();
-      goto(resolve('/login'));
+      goto(resolve('login'));
     }
   }
 </script>
+
+<!--
+  首页 - 书架（含标签侧边栏 + 排序 + PlayAll）
+-->
 
 <svelte:head>
   <title>我的书架 Bookshelf - AudioBook</title>
@@ -595,9 +597,12 @@
             class="flex items-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-emerald-500 to-teal-600 text-white text-sm font-medium rounded-lg hover:from-emerald-600 hover:to-teal-700 transition-all shadow-sm hover:shadow-md"
             title="按顺序播放当前显示的所有书籍 Play all visible books in order"
           >
-            <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
-              <path d="M8 5v14l11-7z" />
-            </svg>
+            <svg
+              class="w-4 h-4"
+              fill="currentColor"
+              viewBox="0 0 24 24"
+            ><path d="M8 5v14l11-7z"></path></svg>
+
             <span class="hidden sm:inline">播放全部 PlayAll</span>
             <span class="text-xs opacity-80">({displayedBooks().length})</span>
           </button>
@@ -608,7 +613,7 @@
         {#if authStore.isLoggedIn}
           <!-- 上传按钮 -->
           <a
-            href={resolve('/upload')}
+            href={resolve('upload')}
             onclick={() => logActivity("NAVIGATE_UPLOAD")}
             class="flex items-center gap-2 px-4 py-2 bg-blue-500 text-white rounded-xl hover:bg-blue-600 transition-colors"
           >
@@ -623,19 +628,26 @@
                 stroke-linejoin="round"
                 stroke-width="2"
                 d="M12 4v16m8-8H4"
-              />
+              ></path>
             </svg>
             <span class="hidden sm:inline">上传 Upload</span>
           </a>
 
           <!-- HearYoutube：提交 YouTube 链接 -->
           <a
-            href={resolve('/hyt')}
+            href={resolve('hyt')}
             class="flex items-center gap-2 px-4 py-2 bg-red-500 text-white rounded-xl hover:bg-red-600 transition-colors"
             title="HearYoutube｜双语听力"
           >
-            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M10 15.5v-7l6 3.5-6 3.5zM21.6 7.2a2.5 2.5 0 0 0-1.8-1.8C18.2 5 12 5 12 5s-6.2 0-7.8.4A2.5 2.5 0 0 0 2.4 7.2 26 26 0 0 0 2 12a26 26 0 0 0 .4 4.8 2.5 2.5 0 0 0 1.8 1.8C5.8 19 12 19 12 19s6.2 0 7.8-.4a2.5 2.5 0 0 0 1.8-1.8A26 26 0 0 0 22 12a26 26 0 0 0-.4-4.8z"/>
+            <svg
+              class="w-5 h-5"
+              fill="currentColor"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path
+                d="M10 15.5v-7l6 3.5-6 3.5zM21.6 7.2a2.5 2.5 0 0 0-1.8-1.8C18.2 5 12 5 12 5s-6.2 0-7.8.4A2.5 2.5 0 0 0 2.4 7.2 26 26 0 0 0 2 12a26 26 0 0 0 .4 4.8 2.5 2.5 0 0 0 1.8 1.8C5.8 19 12 19 12 19s6.2 0 7.8-.4a2.5 2.5 0 0 0 1.8-1.8A26 26 0 0 0 22 12a26 26 0 0 0-.4-4.8z"
+              ></path>
             </svg>
             <span class="hidden sm:inline">HearYoutube</span>
           </a>
@@ -663,7 +675,7 @@
                   stroke-linejoin="round"
                   stroke-width="2"
                   d="M19 9l-7 7-7-7"
-                />
+                ></path>
               </svg>
             </button>
 
@@ -694,13 +706,13 @@
           </div>
         {:else}
           <a
-            href={resolve('/login')}
+            href={resolve('login')}
             class="px-4 py-2 text-blue-600 hover:bg-blue-50 rounded-xl transition-colors"
           >
             登录 Login
           </a>
           <a
-            href={resolve('/register')}
+            href={resolve('register')}
             class="px-4 py-2 bg-blue-500 text-white rounded-xl hover:bg-blue-600 transition-colors"
           >
             注册 Register
@@ -752,18 +764,41 @@
             onclick={() => sidebarCollapsed = false}
             title="展开侧边栏 Expand"
           >
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                    d="M9 5l7 7-7 7" />
+            <svg
+              class="w-5 h-5"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M9 5l7 7-7 7"
+              ></path>
             </svg>
           </button>
         {:else}
           <!-- 侧边栏标题 -->
-          <div class="px-3 py-3 border-b border-gray-100 flex items-center justify-between">
-            <h2 class="text-sm font-bold text-gray-700 flex items-center gap-1.5">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                      d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
+
+          <div
+            class="px-3 py-3 border-b border-gray-100 flex items-center justify-between"
+          >
+            <h2
+              class="text-sm font-bold text-gray-700 flex items-center gap-1.5"
+            >
+              <svg
+                class="w-4 h-4"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"
+                ></path>
               </svg>
               标签 Tags
             </h2>
@@ -789,8 +824,18 @@
                   class="p-1 text-blue-500 hover:text-blue-700 hover:bg-blue-50 rounded transition-colors"
                   title="新建标签 New Tag"
                 >
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                  <svg
+                    class="w-4 h-4"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      stroke-width="2"
+                      d="M12 4v16m8-8H4"
+                    ></path>
                   </svg>
                 </button>
               {/if}
@@ -800,9 +845,18 @@
                 onclick={() => sidebarCollapsed = true}
                 title="收起 Collapse"
               >
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                        d="M15 19l-7-7 7-7" />
+                <svg
+                  class="w-4 h-4"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    d="M15 19l-7-7 7-7"
+                  ></path>
                 </svg>
               </button>
             </div>
@@ -827,8 +881,16 @@
             >
               <span class="w-4 h-4 flex items-center justify-center">
                 {#if selectedTagIds.size === 0}
-                  <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-                    <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" />
+                  <svg
+                    class="w-4 h-4"
+                    fill="currentColor"
+                    viewBox="0 0 20 20"
+                  >
+                    <path
+                      fill-rule="evenodd"
+                      d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
+                      clip-rule="evenodd"
+                    ></path>
                   </svg>
                 {/if}
               </span>
@@ -856,8 +918,16 @@
                   >
                     <span class="w-4 h-4 flex items-center justify-center flex-shrink-0">
                       {#if selectedTagIds.has(tag.id)}
-                        <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-                          <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" />
+                        <svg
+                          class="w-4 h-4"
+                          fill="currentColor"
+                          viewBox="0 0 20 20"
+                        >
+                          <path
+                            fill-rule="evenodd"
+                            d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
+                            clip-rule="evenodd"
+                          ></path>
                         </svg>
                       {/if}
                     </span>
@@ -872,9 +942,18 @@
                         class="p-1 text-gray-400 hover:text-amber-500 rounded"
                         title="修改 Edit"
                       >
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                        <svg
+                          class="w-3.5 h-3.5"
+                          fill="none"
+                          stroke="currentColor"
+                          viewBox="0 0 24 24"
+                        >
+                          <path
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            stroke-width="2"
+                            d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"
+                          ></path>
                         </svg>
                       </button>
                       <button
@@ -882,9 +961,18 @@
                         class="p-1 text-gray-400 hover:text-red-500 rounded"
                         title="删除 Delete"
                       >
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                d="M6 18L18 6M6 6l12 12" />
+                        <svg
+                          class="w-3.5 h-3.5"
+                          fill="none"
+                          stroke="currentColor"
+                          viewBox="0 0 24 24"
+                        >
+                          <path
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            stroke-width="2"
+                            d="M6 18L18 6M6 6l12 12"
+                          ></path>
                         </svg>
                       </button>
                     </div>
@@ -892,7 +980,7 @@
                 {/if}
               </div>
             {/each}
-          <!-- 标签列表结束，底部无需新建按钮 -->
+            <!-- 标签列表结束，底部无需新建按钮 -->
           </div>
 
         {/if}
@@ -1010,7 +1098,7 @@
                             stroke-linejoin="round"
                             stroke-width="2"
                             d="M9 5l7 7-7 7"
-                          />
+                          ></path>
                         </svg>
                       </button>
                       <!-- 非自己的书显示来源标签 -->
@@ -1030,9 +1118,18 @@
                           class="flex items-center gap-1 px-2 py-1.5 text-xs text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors border border-gray-200 hover:border-blue-200"
                           title="编辑标签 Edit Tags"
                         >
-                          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                  d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
+                          <svg
+                            class="w-3.5 h-3.5"
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                          >
+                            <path
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              stroke-width="2"
+                              d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"
+                            ></path>
                           </svg>
                           <span class="hidden sm:inline">标签</span>
                         </button>
@@ -1042,9 +1139,18 @@
                           class="flex items-center gap-1 px-2 py-1.5 text-xs text-gray-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors border border-gray-200 hover:border-amber-200"
                           title="修改书名 Edit Title"
                         >
-                          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                              d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                          <svg
+                            class="w-3.5 h-3.5"
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                          >
+                            <path
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              stroke-width="2"
+                              d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"
+                            ></path>
                           </svg>
                           <span class="hidden sm:inline">改名</span>
                         </button>
@@ -1054,9 +1160,18 @@
                           class="flex items-center gap-1 px-2 py-1.5 text-xs text-gray-500 hover:text-blue-500 hover:bg-blue-50 rounded-lg transition-colors border border-gray-200 hover:border-blue-200"
                           title="分享 Share"
                         >
-                          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                              d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
+                          <svg
+                            class="w-3.5 h-3.5"
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                          >
+                            <path
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              stroke-width="2"
+                              d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"
+                            ></path>
                           </svg>
                           <span class="hidden sm:inline">分享</span>
                         </button>
@@ -1066,9 +1181,18 @@
                           class="flex items-center gap-1 px-2 py-1.5 text-xs text-gray-500 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors border border-gray-200 hover:border-red-200"
                           title="删除 Delete"
                         >
-                          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                              d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                          <svg
+                            class="w-3.5 h-3.5"
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                          >
+                            <path
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              stroke-width="2"
+                              d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                            ></path>
                           </svg>
                           <span class="hidden sm:inline">删除</span>
                         </button>
@@ -1091,7 +1215,7 @@
                     stroke-linejoin="round"
                     stroke-width="2"
                     d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"
-                  />
+                  ></path>
                 </svg>
                 {#if selectedTagIds.size > 0}
                   <h3 class="text-lg font-medium text-gray-900">
@@ -1114,7 +1238,7 @@
                     上传你的第一本书开始阅读吧 Upload your first book
                   </p>
                   <a
-                    href={resolve('/upload')}
+                    href={resolve('upload')}
                     class="inline-flex items-center gap-2 mt-4 px-6 py-3 bg-blue-500 text-white rounded-xl hover:bg-blue-600 transition-colors"
                   >
                     <svg
@@ -1128,7 +1252,7 @@
                         stroke-linejoin="round"
                         stroke-width="2"
                         d="M12 4v16m8-8H4"
-                      />
+                      ></path>
                     </svg>
                     上传书籍 Upload Book
                   </a>
@@ -1144,10 +1268,11 @@
         <div class="max-w-3xl mx-auto px-4">
           <h2
             class="text-4xl sm:text-5xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-blue-600 to-indigo-600 mb-6"
+          >AudioBook Reader</h2>
+
+          <p
+            class="text-xl text-gray-600 mb-10 leading-relaxed"
           >
-            AudioBook Reader
-          </h2>
-          <p class="text-xl text-gray-600 mb-10 leading-relaxed">
             沉浸式有声书阅读体验 Immersive Audiobook Experience<br />
             实时文本对齐，深度学习的最佳伴侣 Real-time Text Alignment
           </p>
@@ -1156,13 +1281,13 @@
             class="flex flex-col sm:flex-row items-center justify-center gap-4"
           >
             <a
-              href={resolve('/login')}
+              href={resolve('login')}
               class="w-full sm:w-auto px-8 py-3.5 bg-blue-600 text-white font-medium rounded-xl hover:bg-blue-700 transition-all shadow-lg hover:shadow-xl hover:-translate-y-0.5"
             >
               立即登录 Login Now
             </a>
             <a
-              href={resolve('/register')}
+              href={resolve('register')}
               class="w-full sm:w-auto px-8 py-3.5 bg-white text-gray-700 font-medium rounded-xl border border-gray-200 hover:bg-gray-50 hover:border-gray-300 transition-all shadow-sm hover:shadow-md hover:-translate-y-0.5"
             >
               注册账号 Register Account
@@ -1188,7 +1313,7 @@
                     stroke-linejoin="round"
                     stroke-width="2"
                     d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"
-                  />
+                  ></path>
                 </svg>
               </div>
               <h3 class="font-bold text-gray-900 text-lg mb-2">文本同步</h3>
@@ -1214,7 +1339,7 @@
                     stroke-linejoin="round"
                     stroke-width="2"
                     d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"
-                  />
+                  ></path>
                 </svg>
               </div>
               <h3 class="font-bold text-gray-900 text-lg mb-2">沉浸体验</h3>
@@ -1240,7 +1365,7 @@
                     stroke-linejoin="round"
                     stroke-width="2"
                     d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-                  />
+                  ></path>
                 </svg>
               </div>
               <h3 class="font-bold text-gray-900 text-lg mb-2">私有部署</h3>
@@ -1270,8 +1395,18 @@
 
       <!-- 搜索框 -->
       <div class="relative mb-2">
-        <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+        <svg
+          class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none"
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+        >
+          <path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
+          ></path>
         </svg>
         <input
           type="text"
@@ -1284,17 +1419,32 @@
             onclick={() => tagEditSearchQuery = ""}
             class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
           >
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+            <svg
+              class="w-3.5 h-3.5"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M6 18L18 6M6 6l12 12"
+              ></path>
             </svg>
           </button>
         {/if}
       </div>
 
       <!-- 标签列表 (多选) -->
-      <div class="max-h-52 overflow-y-auto border border-gray-100 rounded-xl p-2 mb-3 space-y-0.5">
-        {#each tags.filter(t => t.owner_id === authStore.user?.id && (!tagEditSearchQuery || t.name.toLowerCase().includes(tagEditSearchQuery.toLowerCase()))) as tag}
-          <label class="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-gray-50 cursor-pointer text-sm">
+
+      <div
+        class="max-h-52 overflow-y-auto border border-gray-100 rounded-xl p-2 mb-3 space-y-0.5"
+      >
+        {#each tags.filter((t) => t.owner_id === authStore.user?.id && (!tagEditSearchQuery || t.name.toLowerCase().includes(tagEditSearchQuery.toLowerCase()))) as tag}
+          <label
+            class="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-gray-50 cursor-pointer text-sm"
+          >
             <input
               type="checkbox"
               checked={tagEditSelectedIds.has(tag.id)}
@@ -1468,7 +1618,7 @@
       {/if}
 
       <button
-        onclick={() => (showShareDialog = false)}
+        onclick={() => showShareDialog = false}
         class="w-full mt-4 py-2 text-gray-500 hover:text-gray-700"
       >
         取消 Cancel
@@ -1497,7 +1647,7 @@
       {/if}
       <div class="flex gap-3">
         <button
-          onclick={() => (showEditTitleDialog = false)}
+          onclick={() => showEditTitleDialog = false}
           class="flex-1 py-2.5 text-gray-600 bg-gray-100 rounded-xl hover:bg-gray-200 transition-colors"
         >
           取消 Cancel
@@ -1578,7 +1728,7 @@
 
         <div class="flex gap-3 pt-2">
           <button
-            onclick={() => (showPasswordDialog = false)}
+            onclick={() => showPasswordDialog = false}
             class="flex-1 py-2 text-gray-500 hover:text-gray-700 bg-gray-50 hover:bg-gray-100 rounded-xl transition-colors"
           >
             取消 Cancel

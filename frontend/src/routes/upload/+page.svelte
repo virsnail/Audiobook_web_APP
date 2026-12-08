@@ -4,8 +4,8 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
-  import { authStore } from "$lib/stores/auth.svelte.ts";
-  import { uploadBook, uploadTxtBook, logActivity } from "$lib/utils/api";
+  import { authStore } from "#lib/stores/auth.svelte.ts";
+  import { uploadBook, uploadTxtBook, logActivity } from "#lib/utils/api.ts";
 
   // 上传模式: 'zip' | 'txt'
   let uploadMode: "zip" | "txt" = $state("txt"); // 默认 TXT/MD 模式

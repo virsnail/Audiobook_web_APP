@@ -10,8 +10,8 @@
 -->
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
-  import { chaptersStore } from "$lib/stores/chapters.svelte";
-  import type { Chapter } from "$lib/types/chapter";
+  import { chaptersStore } from "#lib/stores/chapters.svelte.ts";
+  import type { Chapter } from "#lib/types/chapter.ts";
 
   // 语法高亮（onMount 中异步加载，出错时优雅降级为纯文本）
   let hljs: any = $state(null);

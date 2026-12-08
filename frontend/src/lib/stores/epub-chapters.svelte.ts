@@ -5,7 +5,7 @@
  * 管理EPUB章节的HTML内容和对齐数据
  */
 
-import type { Segment } from "$lib/types/chapter";
+import type { Segment } from "#lib/types/chapter.ts";
 
 interface EpubChapter {
   id: string; // 例如 "001"
@@ -78,7 +78,7 @@ class EpubChaptersStore {
 
       // 2. 加载对齐数据 - 使用相对路径通过 nginx 代理
       // 需要添加认证头
-      const { authStore } = await import("$lib/stores/auth.svelte.ts");
+      const { authStore } = await import("#lib/stores/auth.svelte.ts");
       const headers = authStore.getAuthHeader();
       
       const response = await fetch(

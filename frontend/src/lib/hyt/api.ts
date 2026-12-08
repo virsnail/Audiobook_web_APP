@@ -1,5 +1,5 @@
 /** HearYoutube API client (backend router: backend/app/routers/hyt.py). */
-import { authStore } from '$lib/stores/auth.svelte.ts';
+import { authStore } from '#lib/stores/auth.svelte.ts';
 import type { Segment } from './engine';
 
 const API = '/api/hyt';

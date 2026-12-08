@@ -12,12 +12,12 @@
   import { onMount, tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
-  import AudioPlayer from "$lib/components/AudioPlayer.svelte";
-  import PlaylistBar from "$lib/components/PlaylistBar.svelte";
-  import TextContent from "$lib/components/TextContent.svelte";
-  import { chaptersStore } from "$lib/stores/chapters.svelte";
-  import { playlistStore } from "$lib/stores/playlistStore.svelte.ts";
-  import { authStore } from "$lib/stores/auth.svelte.ts";
+  import AudioPlayer from "#lib/components/AudioPlayer.svelte";
+  import PlaylistBar from "#lib/components/PlaylistBar.svelte";
+  import TextContent from "#lib/components/TextContent.svelte";
+  import { chaptersStore } from "#lib/stores/chapters.svelte.ts";
+  import { playlistStore } from "#lib/stores/playlistStore.svelte.ts";
+  import { authStore } from "#lib/stores/auth.svelte.ts";
   import {
     logActivity,
     getBookmarks,
@@ -28,8 +28,8 @@
     getChapterText,
     getChapterAlignment,
     type BookmarkItem,
-  } from "$lib/utils/api";
-  import type { BookManifest, Segment } from "$lib/types/chapter";
+  } from "#lib/utils/api.ts";
+  import type { BookManifest, Segment } from "#lib/types/chapter.ts";
 
   interface PageData {
     bookId: string;

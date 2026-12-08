@@ -1,13 +1,9 @@
-<!--
-  注册页面
-  三步流程：邀请码 → 邮箱验证 → 设置密码
--->
 <script lang="ts">
   import { onDestroy } from "svelte";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
-  import { authStore } from "$lib/stores/auth.svelte.ts";
-  import { sendEmailCode, register, getMe } from "$lib/utils/api";
+  import { authStore } from "#lib/stores/auth.svelte.ts";
+  import { sendEmailCode, register, getMe } from "#lib/utils/api.ts";
 
   // 当前步骤
   let step = $state(1);
@@ -147,9 +143,11 @@
   }
 </script>
 
-<svelte:head>
-  <title>注册 Register - AudioBook</title>
-</svelte:head>
+<!--
+  注册页面
+  三步流程：邀请码 → 邮箱验证 → 设置密码
+-->
+<svelte:head><title>注册 Register - AudioBook</title></svelte:head>
 
 <div
   class="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100 px-4"
@@ -171,7 +169,7 @@
             stroke-linejoin="round"
             stroke-width="2"
             d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"
-          />
+          ></path>
         </svg>
       </div>
       <h1 class="text-2xl font-bold text-gray-900">AudioBook Reader</h1>
@@ -438,7 +436,7 @@
         <p class="text-gray-500 text-sm">
           已有账户？ Already have an account?
           <a
-            href={resolve('/login')}
+            href={resolve('login')}
             class="text-blue-600 hover:text-blue-700 font-medium"
           >
             立即登录 Login Now

@@ -1,19 +1,13 @@
-<!--
-  HearYoutube player: N+M bilingual repetition per semantic segment.
-  Logic: $lib/hyt/engine.ts (pure, unit-tested) + $lib/hyt/driver.ts (media elements).
-  Modes: video (picture + sound), audio (sound + subtitles + key words, no video download),
-         listen (sound only: no subtitles, no key words, timing-only package) for driving.
--->
 <script lang="ts">
   import { onMount, onDestroy, tick as svelteTick } from 'svelte';
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
-  import { authStore } from '$lib/stores/auth.svelte.ts';
-  import { saveProgress, getProgress } from '$lib/utils/api';
-  import { getMediaTicket, getPackage, mediaUrl, type HytPackage } from '$lib/hyt/api';
-  import { HytDriver, type DriverSnapshot } from '$lib/hyt/driver';
-  import { subtitleFor, type PlayState, type Settings, type Source } from '$lib/hyt/engine';
+  import { authStore } from '#lib/stores/auth.svelte.ts';
+  import { saveProgress, getProgress } from '#lib/utils/api.ts';
+  import { getMediaTicket, getPackage, mediaUrl, type HytPackage } from '#lib/hyt/api.ts';
+  import { HytDriver, type DriverSnapshot } from '#lib/hyt/driver.ts';
+  import { subtitleFor, type PlayState, type Settings, type Source } from '#lib/hyt/engine.ts';
 
   type Mode = 'video' | 'audio' | 'listen';
   interface Prefs extends Settings { zhSubs: boolean; mode: Mode }
@@ -79,7 +73,7 @@
   function fmt(sec: number): string {
     const s = Math.max(0, Math.floor(sec));
     const h = Math.floor(s / 3600);
-    const m = Math.floor((s % 3600) / 60);
+    const m = Math.floor(s % 3600 / 60);
     const ss = String(s % 60).padStart(2, '0');
     return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
   }
@@ -103,7 +97,7 @@
       const saved: SavedPos = { state: s.state, t: s.t, source: s.source };
       localStorage.setItem(POS_KEY, JSON.stringify(saved));
     }
-    if (now - lastServerSave > 20000 || (force && !s.playing)) {
+    if (now - lastServerSave > 20000 || force && !s.playing) {
       lastServerSave = now;
       saveProgress(bookId, {
         current_position: Math.min(360000, driver?.englishTime() ?? 0),
@@ -229,7 +223,7 @@
 
   onMount(() => {
     if (!authStore.isLoggedIn) {
-      goto(resolve('/login'));
+      goto(resolve('login'));
       return;
     }
     setup();
@@ -259,7 +253,14 @@
   const POS_LABEL = { verb: 'Verb｜动词', noun: 'Noun｜名词', adj: 'Adjective｜形容词' } as const;
 </script>
 
-<svelte:window onkeydown={onKey} />
+<!--
+  HearYoutube player: N+M bilingual repetition per semantic segment.
+  Logic: #lib/hyt/engine.ts (pure, unit-tested) + #lib/hyt/driver.ts (media elements).
+  Modes: video (picture + sound), audio (sound + subtitles + key words, no video download),
+         listen (sound only: no subtitles, no key words, timing-only package) for driving.
+-->
+<svelte:window onkeydown={onKey}></svelte:window>
+
 <svelte:head>
   <title>{pkg?.title ?? 'HearYoutube'}</title>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -271,10 +272,26 @@
 <div class="max-w-6xl mx-auto px-3 sm:px-4 py-4">
   <!-- top bar -->
   <div class="flex flex-wrap items-center gap-2 mb-3">
-    <a href={resolve('/hyt')} class="text-blue-600 hover:underline text-sm whitespace-nowrap">← HearYoutube</a>
-    <h1 class="flex-1 min-w-0 font-semibold text-gray-800 truncate" title={pkg?.title}>{pkg?.title ?? '…'}</h1>
-    <div class="flex rounded-xl overflow-hidden border border-gray-200 text-sm" role="group" aria-label="Mode｜模式">
-      {#each [['video', 'Video｜视频'], ['audio', 'Audio｜音频'], ['listen', 'Listen｜聆听']] as [m, label]}
+    <a
+      href={resolve('hyt')}
+      class="text-blue-600 hover:underline text-sm whitespace-nowrap"
+    >← HearYoutube</a>
+
+    <h1
+      class="flex-1 min-w-0 font-semibold text-gray-800 truncate"
+      title={pkg?.title}
+    >{pkg?.title ?? '…'}</h1>
+
+    <div
+      class="flex rounded-xl overflow-hidden border border-gray-200 text-sm"
+      role="group"
+      aria-label="Mode｜模式"
+    >
+      {#each [
+        ['video', 'Video｜视频'],
+        ['audio', 'Audio｜音频'],
+        ['listen', 'Listen｜聆听']
+      ] as [m, label]}
         <button
           class="px-3 py-1.5 {prefs.mode === m ? 'bg-red-500 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}"
           aria-pressed={prefs.mode === m}
@@ -285,8 +302,12 @@
   </div>
 
   {#if loadError}
-    <div class="p-4 bg-red-50 text-red-700 rounded-xl" role="alert">
-      {loadError} <a class="underline" href={resolve('/hyt')}>← HearYoutube</a>
+    <div
+      class="p-4 bg-red-50 text-red-700 rounded-xl"
+      role="alert"
+    >
+      {loadError}
+      <a class="underline" href={resolve('hyt')}>← HearYoutube</a>
     </div>
   {:else if !pkg}
     <p class="text-gray-500 p-8 text-center">Loading｜加载中…</p>
@@ -342,18 +363,39 @@
           class="w-full mt-1 accent-red-500"
           aria-label="Timeline｜进度"
         />
-        <div class="flex items-center justify-center gap-3 mt-2 {prefs.mode === 'listen' ? 'py-6' : ''}">
-          <button class="ctl" onclick={() => driver?.prev()} aria-label="Previous segment｜上一段">⏮</button>
-          <button class="ctl" onclick={() => driver?.replay()} aria-label="Replay segment｜重听本段">↺</button>
+        <div
+          class="flex items-center justify-center gap-3 mt-2 {prefs.mode === 'listen' ? 'py-6' : ''}"
+        >
+          <button
+            class="ctl"
+            onclick={() => driver?.prev()}
+            aria-label="Previous segment｜上一段"
+          >⏮</button>
+
+          <button
+            class="ctl"
+            onclick={() => driver?.replay()}
+            aria-label="Replay segment｜重听本段"
+          >↺</button>
+
           <button
             class="ctl play"
             onclick={() => driver?.toggle()}
-            aria-label={snap?.playing ? 'Pause｜暂停' : 'Play｜播放'}>{snap?.playing ? '⏸' : '▶'}</button
-          >
-          <button class="ctl" onclick={() => driver?.next()} aria-label="Next segment｜下一段">⏭</button>
-          <button class="ctl" onclick={() => (showSettings = !showSettings)} aria-label="Settings｜设置" aria-expanded={showSettings}
-            >⚙</button
-          >
+            aria-label={snap?.playing ? 'Pause｜暂停' : 'Play｜播放'}
+          >{snap?.playing ? '⏸' : '▶'}</button>
+
+          <button
+            class="ctl"
+            onclick={() => driver?.next()}
+            aria-label="Next segment｜下一段"
+          >⏭</button>
+
+          <button
+            class="ctl"
+            onclick={() => showSettings = !showSettings}
+            aria-label="Settings｜设置"
+            aria-expanded={showSettings}
+          >⚙</button>
         </div>
 
         {#if showSettings || prefs.mode === 'listen'}
@@ -389,7 +431,10 @@
         {/if}
 
         {#if prefs.mode !== 'listen'}
-          <button class="mt-4 text-sm text-blue-600 hover:underline" onclick={() => (showTranscript = !showTranscript)}>
+          <button
+            class="mt-4 text-sm text-blue-600 hover:underline"
+            onclick={() => showTranscript = !showTranscript}
+          >
             {showTranscript ? '▾' : '▸'} Transcript｜全文 ({segs.length})
           </button>
           {#if showTranscript}

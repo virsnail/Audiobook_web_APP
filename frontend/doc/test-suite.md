@@ -22,6 +22,8 @@ Run｜运行：`node --test tests/`（`tests/hyt-engine.test.ts`，9 个）。
 
 | C-15 | 旧书媒体票据 | 书架封面、TXT 阅读器、EPUB 阅读器 | 所有媒体 URL 带 `t=`、不含 `token=`；封面 200、音频播放、EPUB 正文显示 | `auth.svelte.ts::mediaUrl` | manual（2026-12-08，本地栈） |
 
+| C-16 | 框架升级全页面巡检 | 本地栈 + 种子数据（TXT、EPUB、真实小视频） | 登录跳转、书架、阅读器、EPUB、播放全部、HearYoutube N+M 和聆听模式全部正常；6 个页面无 JS 错误、无失败请求 | 全部页面 | manual（2026-12-08，SvelteKit 3 升级时通过） |
+
 ## Abnormal｜异常
 | ID | Name | Expected | Test |
 |---|---|---|---|

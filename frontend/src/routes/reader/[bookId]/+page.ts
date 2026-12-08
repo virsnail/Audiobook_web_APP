@@ -4,12 +4,12 @@
  * 加载 manifest.json 和第一章内容
  */
 
-import { base } from '$app/paths';
 
 export const ssr = false; // Disable SSR to access authStore
 
-import type { BookManifest } from '$lib/types/chapter';
-import { authStore } from '$lib/stores/auth.svelte.ts';
+import type { BookManifest } from '#lib/types/chapter.ts';
+import { authStore } from '#lib/stores/auth.svelte.ts';
+import { SAMPLE_BASE } from '#lib/stores/chapters.svelte.ts';
 
 interface LoadParams {
   params: { bookId: string };
@@ -22,12 +22,15 @@ export const load = async ({ params, fetch, url }: LoadParams) => {
   
   // 解析播放列表参数
   const playlistParam = url.searchParams.get('playlist');
-  const playlistBookIds = playlistParam ? playlistParam.split(',').filter(id => id.trim()) : [];
-  
+
+  const playlistBookIds = playlistParam
+    ? playlistParam.split(',').filter((id) => id.trim())
+    : [];
+
   // 开发模式：使用本地示例数据
   const isDev = import.meta.env.DEV;
-  const basePath = isDev ? `${base}/sample` : `/api/books/${bookId}`;
-  
+  const basePath = isDev ? SAMPLE_BASE : `/api/books/${bookId}`;
+
   const headers = authStore.getAuthHeader();
 
   try {

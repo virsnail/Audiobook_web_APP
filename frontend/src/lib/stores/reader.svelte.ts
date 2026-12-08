@@ -3,7 +3,7 @@
  * 使用 Svelte 5 的 runes ($state, $derived)
  */
 
-import type { Segment, AlignmentData } from '$lib/types/alignment';
+import type { Segment, AlignmentData } from '#lib/types/alignment.ts';
 
 /** 可用的播放速度 */
 export const PLAYBACK_SPEEDS = [3, 2.5, 2.25, 2, 1.75, 1.5, 1.25, 1.0, 0.7];

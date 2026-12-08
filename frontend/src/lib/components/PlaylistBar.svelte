@@ -8,7 +8,7 @@
   - 点击书名跳转
 -->
 <script lang="ts">
-  import { playlistStore } from "$lib/stores/playlistStore.svelte.ts";
+  import { playlistStore } from "#lib/stores/playlistStore.svelte.ts";
 
   interface Props {
     bookTitles: Record<string, string>; // {bookId: title}

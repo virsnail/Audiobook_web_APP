@@ -1,12 +1,9 @@
-<!--
-  HearYoutube home: paste a YouTube URL, watch the home worker prepare it, open finished videos.
--->
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
-  import { authStore } from '$lib/stores/auth.svelte.ts';
-  import { listJobs, retryJob, submitUrl, type HytJob, type HytStorage } from '$lib/hyt/api';
+  import { authStore } from '#lib/stores/auth.svelte.ts';
+  import { listJobs, retryJob, submitUrl, type HytJob, type HytStorage } from '#lib/hyt/api.ts';
 
   let url = $state('');
   let submitting = $state(false);
@@ -23,7 +20,10 @@
   };
 
   const gb = (b: number) => (b / 1024 ** 3).toFixed(1);
-  const usedPct = $derived(storage ? Math.min(100, (100 * storage.used_bytes) / storage.cap_bytes) : 0);
+
+  const usedPct = $derived(storage
+    ? Math.min(100, 100 * storage.used_bytes / storage.cap_bytes)
+    : 0);
 
   async function refresh() {
     try {
@@ -65,7 +65,7 @@
 
   onMount(() => {
     if (!authStore.isLoggedIn) {
-      goto(resolve('/login'));
+      goto(resolve('login'));
       return;
     }
     refresh();
@@ -79,9 +79,10 @@
   onDestroy(() => timer && clearInterval(timer));
 </script>
 
-<svelte:head>
-  <title>HearYoutube｜双语听力</title>
-</svelte:head>
+<!--
+  HearYoutube home: paste a YouTube URL, watch the home worker prepare it, open finished videos.
+-->
+<svelte:head><title>HearYoutube｜双语听力</title></svelte:head>
 
 <div class="max-w-3xl mx-auto px-4 py-6">
   <div class="flex items-center justify-between mb-6">
