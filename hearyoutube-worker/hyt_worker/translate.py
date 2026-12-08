@@ -165,7 +165,10 @@ class TranslatorsLibTranslator:
         self.provider = engine
 
     def translate_batch(self, texts: list[str]) -> list[str]:
-        import translators as ts  # imported lazily: it probes the network on import
+        try:
+            import translators as ts  # imported lazily: it probes the network on import
+        except ImportError as e:
+            raise RuntimeError("translators is not installed: pip install '.[legacy-translators]'") from e
 
         out = []
         for t in texts:

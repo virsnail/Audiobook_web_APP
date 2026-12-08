@@ -453,9 +453,13 @@ dependencies = [
     { name = "edge-tts" },
     { name = "httpx" },
     { name = "nltk" },
-    { name = "translators" },
     { name = "wordfreq" },
     { name = "yt-dlp", extra = ["default"] },
+]
+
+[package.optional-dependencies]
+legacy-translators = [
+    { name = "translators" },
 ]
 
 [package.dev-dependencies]
@@ -468,10 +472,11 @@ requires-dist = [
     { name = "edge-tts", specifier = ">=7.2" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "nltk", specifier = ">=3.9" },
-    { name = "translators", specifier = ">=6.0" },
+    { name = "translators", marker = "extra == 'legacy-translators'", specifier = ">=6.0" },
     { name = "wordfreq", specifier = ">=3.1" },
     { name = "yt-dlp", extras = ["default"], specifier = ">=2026.12.6" },
 ]
+provides-extras = ["legacy-translators"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=8" }]

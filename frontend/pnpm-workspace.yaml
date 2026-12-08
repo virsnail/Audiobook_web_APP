@@ -1,2 +1,5 @@
 onlyBuiltDependencies:
   - esbuild
+overrides:
+  # GHSA for postcss-selector-parser <6.1.5 (pulled in by @tailwindcss/typography, build time only)
+  postcss-selector-parser@<6.1.5: ^6.1.5

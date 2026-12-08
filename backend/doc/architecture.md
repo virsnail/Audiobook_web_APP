@@ -15,9 +15,9 @@
 ## Stack｜技术栈
 | Part | Choice | Why |
 |---|---|---|
-| Web | FastAPI 0.115 + uvicorn | 原有选择，原因未知 — 待作者确认（版本固定在 requirements.txt） |
+| Web | FastAPI 0.165.2 + Starlette 1.10.0（固定）+ uvicorn | 框架选择原有，原因未知 — 待作者确认。2026-12-08 为修安全漏洞从 0.115/0.38 升级；版本经过 issue 核查（0.165.0 的 include_router 404 报告无法复现、已关闭），并用 `tests/e2e_regression.py` 全接口回归 |
 | ORM | SQLAlchemy 2 async | 原有 |
-| Auth | JWT（python-jose）放在 header；媒体 URL 用短期票据 `?t=`（`app/utils/media_ticket.py`：旧书作用域 `media`，HearYoutube 作用域 `hyt-media|<book>`） | 媒体元素不能带 header，登录 JWT 不进 URL；旧的 `?token=` 暂时仍接受 |
+| Auth | JWT（**PyJWT**，2026-12-08 替换有未修复漏洞的 python-jose；HS256 令牌格式不变，旧令牌照常有效）放在 header；媒体 URL 用短期票据 `?t=`（`app/utils/media_ticket.py`：旧书作用域 `media`，HearYoutube 作用域 `hyt-media|<book>`） | 媒体元素不能带 header，登录 JWT 不进 URL；旧的 `?token=` 暂时仍接受 |
 | HearYoutube media | `X-Accel-Redirect` 交给 nginx 发文件 | 视频几百 MB：Python 逐块转发慢且占 worker；nginx 原生支持 Range |
 | HearYoutube upload | 分块 PUT（≤16 MiB）+ sha256 校验 + `.upload/*.part` 原子改名 | 宿主机 nginx 单请求 20 MB 上限；可续传；完成前不暴露半成品 |
 | Job queue | 一张表 `hyt_jobs` + `SELECT … FOR UPDATE SKIP LOCKED` | 只有一个工作机，不需要消息队列 |

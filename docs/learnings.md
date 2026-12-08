@@ -12,4 +12,5 @@ Format｜格式：wrong assumption → what is true → how to check next time�
 | L-07 | 本机从源码跑通 = NAS 上也能跑 | NAS 上是 `pip install .`（非可编辑安装），`__file__` 在 `venv/site-packages` 里，按它找 `.env` 找不到；首次上线时 cron 每次静默退出 | 部署后在 NAS 上 `venv/bin/python -c "from hyt_worker.main import ROOT; print(ROOT)"`，再看 `logs/worker.log` 是否有新行 |
 | L-08 | `translators` 包是 Google 之外的保底 | 它默认的引擎就是 Google，和 gtx 一起被 429；家里 Mac 和 NAS 共用一个公网 IP，本机测试也会消耗同一份限额 | 保底必须是别家服务（bing / alibaba）；看日志里每个后端的名字 |
 | L-09 | Google 免费翻译的 429 一定是我们请求太多 | 2026-09 起 Google 对 `client=gtx` 这个标识本身返回 429，与 IP 和用量无关；换成 `dict-chrome-ex` 就正常 | 出现 429 先查各项目的 issue（gtt #43、QTranslate #433），在目标机器上每个接口只发 1 次请求对比 |
+| L-10 | 用本机 `gh` 查 Dependabot 告警 | 本机 `gh` 登录的是另一个 GitHub 账户；用它访问本仓库会把两个账户关联起来（隐私红线） | 用 `pnpm audit` / `pip-audit`（同一个公开漏洞库）在本地或容器里审计实际安装的包 |
 | L-06 | 书卡"开始阅读"按钮可用 | 它调用的处理函数遇到 button 就 return，按钮一直无效（旧 bug，2026-12-08 修复） | 点按钮看是否跳转 |

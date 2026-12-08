@@ -9,11 +9,15 @@ dependencies = [
     "nltk>=3.9",
     "wordfreq>=3.1",
     "edge-tts>=7.2",
-    "translators>=6.0",
 ]
 
 [dependency-groups]
 dev = ["pytest>=8"]
+
+[project.optional-dependencies]
+# Old web-scraping translators (Bing, Alibaba …). Not in the default chain; pulls in js2py,
+# which has an unfixed sandbox-escape advisory. Install only if you really need it.
+legacy-translators = ["translators>=6.0"]
 
 [project.scripts]
 hyt-worker = "hyt_worker.main:main"
