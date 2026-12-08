@@ -31,4 +31,6 @@ Run｜运行：`docker compose exec backend python -m pytest -q tests`。Manual 
 | A-10 | 任务最终失败发邮件 | 第 3 次失败 | 状态 failed；邮件主题含视频，正文含原因和 "3/3" | `hyt.py::_mark_failed` → `alerts.py::alert_later` | `test_final_job_failure_sends_an_alert_with_the_reason`；线上真实邮件见 update-history Era 7 |
 | A-11 | 告警去重 | 同一主题 6 小时内两次 | 只发第一次；命令行调用不去重 | `alerts.py::send_alert` | `test_alerts_go_to_alert_email_and_repeats_are_suppressed` |
 | A-12 | 发件人只写了名字 | `SMTP_FROM=AudioBook Reader APP` | `From: AudioBook Reader APP <SMTP_USER>` | `email.py::from_header` | `test_from_header_always_carries_an_address` |
+| A-13 | 队列卡住 | 排队 2 小时无人领取 → 10 小时 → 26 小时 → 被领取 | 告警 → 不重复 → 每日提醒 → 恢复邮件 | `hyt_watch.py::decide` | `test_queue_watchdog_alerts_reminds_and_closes` |
+| A-14 | 不该报的等待 | 限流退避中；重试刚到期；处理中断 2.5 小时 | 前两个不报；第三个报 | `hyt_watch.py::waiting_since` | `test_queue_watchdog_ignores_back_off_and_catches_a_dead_processing_job` |
 | A-06 | 无进度时读进度 | 新书 | 200 默认值（以前 500） | `books.py::get_progress` | manual |

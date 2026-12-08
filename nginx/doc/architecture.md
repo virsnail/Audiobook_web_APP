@@ -32,6 +32,7 @@
 | 查看 | `ops/run_due.sh --status` |
 | 失败告警 | 任务失败（每次重试前都会）发邮件：`sudo -n docker exec -i audiobook_backend python -m app.utils.alerts`，正文含 `RESULT`/`CHECK` 行和最后 60 行输出；是否发出写进日志和 `CHANGES.md`（Q20，2026-12-09） |
 | 登记表 | `ops/SCHEDULED.md` |
+| 队列看门狗 | `ops/watch_hyt_queue.sh`，crontab `*/10 * * * *`：任务排队超过 2 小时无人领取 → 发邮件；持续时每 24 小时提醒；恢复时再发一封。判断逻辑在 `backend/app/utils/hyt_watch.py`，状态在 `ops-state/hyt-watch.json`，日志 `logs/hyt-watch.log`，发过的邮件记入 `CHANGES.md`（Q24，2026-12-09） |
 
 ## Deploy｜部署（VPS，每一步都不能省）
 1. 读服务器 `~/CLAUDE.md` 与 `~/VPS-ENVIRONMENT.md`；`free -h; df -h /; docker ps`。

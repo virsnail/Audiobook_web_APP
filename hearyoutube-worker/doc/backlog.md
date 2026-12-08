@@ -6,7 +6,7 @@
 ## Gaps｜缺口
 | ID | Gap | Severity | Notes |
 |---|---|---|---|
-| G-01 | 没有"工作机挂了"的外部告警（cron 死掉时任务一直排队；任务失败和依赖问题从 2026-12-09 起会发邮件，但"根本没人来领任务"不会） | 中 | 可在后端加"排队超过 N 小时"检查并发邮件（已作为问题提给作者） |
+| G-01 | ✅ 2026-12-09 关闭：VPS 队列看门狗（`ops/watch_hyt_queue.sh` + `backend/app/utils/hyt_watch.py`），排队超过 2 小时无人领取就发邮件，恢复时再发 | — | 作者同意 Q24 |
 | G-02 | 家庭网络切到 4G 备份时仍会下载（每个视频约 0.35 GB） | 中 | 可检测 ip-api `mobile:true` 后暂停（NAS netwatch 已有判断方法） |
 | G-03 | QTS Python3 App 被停用或升级小版本时 venv 失效 | 中 | 重新运行 `deploy/install_nas.sh` |
 | G-04 | 无标点的 ASR 段落只能按停顿切，语义边界不完美 | 低 | 未来接入免费 LLM 时可做标点恢复 |

@@ -17,6 +17,10 @@ Derived from `git log -- backend/`.｜由 git 历史整理。
 - **Why only the final failure｜为什么只在最终失败时发**：可重试的失败多数会自己恢复（限流、网络），每次都发会把真正需要处理的邮件淹没。
 - **Verify**：单元测试 19 个（新增 3 个：发件人头、收件人与去重、最终失败邮件内容）。
 
+## Era 8 — queue watchdog (2026-12-09)
+- **What**：Q24（作者同意）。`app/utils/hyt_watch.py::decide`：排队（或处理中断后无人接手）超过 2 小时 → 告警；持续时每 24 小时提醒；恢复时发"已恢复"。重试退避和限流等待（`not_before` 在未来）不算卡住。由 VPS cron 每 10 分钟调用（`ops/watch_hyt_queue.sh`），状态存在宿主机，邮件发送失败时下次再发。
+- **Why not inside the web process｜为什么不放在 web 进程里**：命令行 + cron 只有一个实例，不会因为多个 worker 进程重复发信；web 重启不影响状态。
+
 ## Era 6 — legacy URL token cut-off (2026-12-09)
 - **What**：Q15（作者 2026-12-09 批准）：`?token=<登录 JWT>` 的媒体链接只在 `LEGACY_URL_TOKEN_UNTIL`（默认 2026-12-22，UTC）之前接受，之后等同于没带凭据。三处入口共用 `deps.py::legacy_url_token`；EPUB iframe 用的 Cookie 不受影响。每次使用都记一条 warning，可以对照真实流量。
 - **Why a date switch**：今天部署、今天测完，到期不需要再部署；到期验证由定时任务 SCH-02 自动完成（见 `ops/SCHEDULED.md`）。

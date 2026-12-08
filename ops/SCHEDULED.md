@@ -15,6 +15,7 @@ of the result. Nothing waits on memory.｜凡是"以后要做"的事，当天就
   project starts with this check**, and the Status column below is brought up to date.
 - Tasks that change the server run T01 + T02 before and after (`ops/due_lib.sh::server_tests`).
 - A failed run is e-mailed at once with its reason (Q20, 2026-12-09), via the backend's SMTP.
+- Recurring checks (not dated tasks) live in the crontab too: `ops/watch_hyt_queue.sh` every 10 min (Q24).
 
 ## Register｜登记
 | ID | Due (UTC) | Task｜任务 | Decided | Proof of success｜验证 | Status｜状态 |

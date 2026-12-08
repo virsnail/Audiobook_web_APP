@@ -137,3 +137,38 @@ async def test_final_job_failure_sends_an_alert_with_the_reason(monkeypatch):
     assert job.status == "failed"
     subject, body = calls[0]
     assert "abcdefghijk" in subject and "English audio is missing" in body and "3/3" in body
+
+
+def test_queue_watchdog_alerts_reminds_and_closes():
+    from datetime import datetime, timedelta
+    from app.utils.hyt_watch import decide
+    t0 = datetime(2026, 12, 10, 0, 0)
+    queued = {"url": "u1", "status": "queued", "created_at": t0, "not_before": None, "heartbeat_at": None}
+    done = {"url": "u0", "status": "done", "created_at": t0 - timedelta(days=1), "not_before": None,
+            "heartbeat_at": t0 - timedelta(hours=20)}
+    st, mail = decide([queued, done], {}, t0 + timedelta(hours=1, minutes=59))
+    assert mail is None and st == {"alerting": False}  # under 2 h: quiet
+    st, mail = decide([queued, done], st, t0 + timedelta(hours=2, minutes=1))
+    assert st["alerting"] and "stuck" in mail[0] and "u1" in mail[1] and "2.0 h" in mail[1]
+    st2, mail = decide([queued, done], st, t0 + timedelta(hours=10))
+    assert mail is None and st2 == st  # no repeat within a day
+    st3, mail = decide([queued, done], st, t0 + timedelta(hours=26, minutes=2))
+    assert "reminder" in mail[0] and st3["last_sent"] != st["last_sent"]
+    picked = {**queued, "status": "processing", "heartbeat_at": t0 + timedelta(hours=27)}
+    st4, mail = decide([picked, done], st3, t0 + timedelta(hours=27, minutes=5))
+    assert mail[0].startswith("Recovered") and st4 == {"alerting": False}
+
+
+def test_queue_watchdog_ignores_back_off_and_catches_a_dead_processing_job():
+    from datetime import datetime, timedelta
+    from app.utils.hyt_watch import decide
+    now = datetime(2026, 12, 10, 12, 0)
+    backoff = {"url": "rl", "status": "queued", "created_at": now - timedelta(hours=5),
+               "not_before": now + timedelta(hours=1), "heartbeat_at": now - timedelta(hours=5)}
+    retry_due = {"url": "r", "status": "queued", "created_at": now - timedelta(hours=9),
+                 "not_before": now - timedelta(minutes=30), "heartbeat_at": now - timedelta(hours=1)}
+    assert decide([backoff, retry_due], {}, now)[1] is None  # waiting by design / only 30 min due
+    dead = {"url": "d", "status": "processing", "created_at": now - timedelta(hours=4), "not_before": None,
+            "heartbeat_at": now - timedelta(hours=2, minutes=31)}
+    st, mail = decide([dead], {}, now)
+    assert st["alerting"] and "(processing)" in mail[1]
