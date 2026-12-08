@@ -1,0 +1,33 @@
+# C1 backend · Architecture｜架构
+
+**Role｜职责**：the only owner of the database and the media folder.｜数据库和媒体目录的唯一所有者。
+
+## Runtime｜运行环境
+| Item | Value |
+|---|---|
+| Container｜容器 | `audiobook_backend`（`backend/Dockerfile`，python:3.12-slim + ffmpeg），端口 8000 仅在 compose 网络内 |
+| Start｜启动 | `start.sh`：升级 pip 和 edge-tts → `alembic upgrade head` → `uvicorn app.main:app`（用户 appuser） |
+| DB | PostgreSQL 17（`audiobook_db`），async SQLAlchemy + asyncpg；迁移用 psycopg2 |
+| Media｜媒体 | `/app/media`（宿主机 `./media`），书在 `media/books/<storage_path>/`，HearYoutube 在 `media/books/hyt/<video_id>/` |
+| Settings｜配置 | `app/config.py::Settings`，来自环境变量（K-05）；HearYoutube：`HYT_WORKER_TOKEN`、`HYT_STORAGE_CAP_GB`=15、`HYT_MIN_DISK_FREE_GB`=20、`HYT_MAX_HEIGHT`=480 |
+| Routers｜路由 | `/auth`、`/books`、`/activity`、`/tags`、`/hyt`（用户）、`/hyt/worker`（worker token） |
+
+## Stack｜技术栈
+| Part | Choice | Why |
+|---|---|---|
+| Web | FastAPI 0.115 + uvicorn | 原有选择，原因未知 — 待作者确认（版本固定在 requirements.txt） |
+| ORM | SQLAlchemy 2 async | 原有 |
+| Auth | JWT（python-jose），`?token=` 也可（媒体元素不能带 header） | 原有 |
+| HearYoutube media | `X-Accel-Redirect` 交给 nginx 发文件 | 视频几百 MB：Python 逐块转发慢且占 worker；nginx 原生支持 Range |
+| HearYoutube upload | 分块 PUT（≤16 MiB）+ sha256 校验 + `.upload/*.part` 原子改名 | 宿主机 nginx 单请求 20 MB 上限；可续传；完成前不暴露半成品 |
+| Job queue | 一张表 `hyt_jobs` + `SELECT … FOR UPDATE SKIP LOCKED` | 只有一个工作机，不需要消息队列 |
+
+## HearYoutube data model｜数据模型
+- 每个视频 = 一行 `books`（`book_type="hyt"`, `is_public=true`, `processing_status` processing→ready/failed）+ 一行 `hyt_jobs`（`book_id` 唯一，删书级联删除）。
+- 共享标签 `HearYoutube` 由管理员（`ADMIN_EMAIL`）拥有，所有用户只看到一个标签。为此 `PUT /books/{id}/tags` 改为只替换当前用户自己的标签。
+- 存储：提交时检查 `media/books/hyt` 总量 < 上限，且磁盘剩余 ≥ 20 GB；上传每块都检查磁盘剩余。
+
+## Failure model｜故障模型
+- Worker 不在线：任务停在 `queued`，不影响其他功能。
+- 上传中断：`.part` 文件保留，worker 续传；`complete` 校验大小与 sha256，不符则 409。
+- 处理中删书：目录和 job 被删，worker 的下一次调用得到 404，任务结束。

@@ -1,0 +1,29 @@
+# C2 frontend · Architecture｜架构
+
+**Role｜职责**：all UI under `/ar`.｜`/ar` 下的全部界面。
+
+## Runtime｜运行环境
+| Item | Value |
+|---|---|
+| Container｜容器 | `audiobook_frontend`（node:22-slim，adapter-node，端口 3000，仅 compose 网络内） |
+| Build｜构建 | pnpm 11（Dockerfile 固定）；本机 `npx pnpm@11 run build` |
+| Base path | `svelte.config.js` → `paths.base = '/ar'`；API 用绝对路径 `/api`（不带 `/ar`） |
+| Auth | `localStorage` 的 `audiobook_token` / `audiobook_user`；HearYoutube 页面 `ssr = false` |
+| Device storage｜本机存储 | `hyt_prefs_v1`（N、M、X0、Xch、中文字幕、模式）；`hyt_pos_<bookId>`（`{state, t, source}`，每次阶段变化和暂停时立即写） |
+
+## HearYoutube player design｜播放器设计
+| Module | File | Role |
+|---|---|---|
+| Engine｜引擎 | `src/lib/hyt/engine.ts` | 纯函数状态机：`tick / jumpTo / seekTo / subtitleFor / videoTimeFor / secondsToBoundary`；无 DOM，可单测 |
+| Driver｜驱动 | `src/lib/hyt/driver.ts::HytDriver` | 绑定 `<audio>`（唯一声源，en↔zh 切 src）和静音 `<video>`（跟随音频时钟，漂移 > 0.35 s 校正）；边界用精确定时器 + `timeupdate`；切换中（busy）不报告快照 |
+| API | `src/lib/hyt/api.ts` | K-03；`mediaUrl()` 把 JWT 放在 query（媒体元素不能带 header） |
+| Pages | `src/routes/hyt/+page.svelte`、`src/routes/hyt/[bookId]/+page.svelte` | 提交与任务列表（处理中每 5 s 刷新）；播放器（三种模式、设置、关键词侧栏、全文列表、Media Session、快捷键） |
+
+Modes｜模式：**Video｜视频**（画面 + 声音 + 字幕 + 关键词）、**Audio｜音频**（不下载视频）、**Listen｜聆听**（只有声音和大按钮，包用 `?lite=true`）。
+Keyword panel shows segment `k` = current segment, or the next one as soon as the previous ended (requirement 6).｜关键词显示第 k 段：正在播放的段，或上一段刚结束后的下一段（需求 6）。
+
+## Stack｜技术栈
+| Part | Choice | Why |
+|---|---|---|
+| Framework | SvelteKit 2 + Svelte 5 runes + Tailwind 3 | 原有选择 |
+| Engine tests | `node --test tests/`（Node ≥ 22.18 直接运行 TS） | 不引入 vitest 依赖 |

@@ -1,0 +1,25 @@
+# C1 backend · Test suite｜测试
+
+Run｜运行：`docker compose exec backend python -m pytest -q tests`。Manual E2E｜手动端到端：用 scratch compose 起一套本地栈（db + backend + frontend + nginx），再让 worker 指向它（2026-12-08 做过一次，全部通过）。
+
+## Common｜常规
+| ID | Name | Input | Expected | Mechanism | Test |
+|---|---|---|---|---|---|
+| C-01 | 解析 YouTube 链接 | watch/youtu.be/shorts/live/非 YouTube | 正确 id 或 None | `hyt.py::parse_video_id` | `tests/test_hyt_unit.py::test_parse_video_id` |
+| C-02 | 包校验 | 合法/空/倒序/重叠/非数字 | 合法通过，其余 400 | `hyt.py::_validate_package` | `test_valid_package`, `test_invalid_package` |
+| C-03 | 提交 → 领取 → 上传 → 完成 | 真实视频 | Book ready，标题/时长/段数/封面正确 | `hyt.py` 全流程 | manual（2026-12-08） |
+| C-04 | 文件原样（RL1） | 上传后 | 服务器文件 sha256 = worker 原件 | `complete` | manual（2026-12-08） |
+| C-05 | 媒体 Range | `Range: bytes=1000-1999` | 206，1000 字节，类型正确 | `get_media` + nginx | manual（2026-12-08） |
+| C-06 | 聆听模式包 | `?lite=true` | 只有时间字段（≈ 5% 大小） | `get_package` | manual（481 KB → 24 KB） |
+| C-07 | 删书清理 | DELETE /books/{id} | 目录、hyt_jobs、book_tags 都删掉；可重新提交 | `books.py::delete_book` + FK 级联 | manual（2026-12-08） |
+| C-08 | 迁移 | 空库 `alembic upgrade head` | 到 `e5f6a7b8c9d0` | alembic | manual（2026-12-08） |
+
+## Abnormal｜异常
+| ID | Name | Input | Expected | Mechanism | Test |
+|---|---|---|---|---|---|
+| A-01 | 错误 worker token | `X-Worker-Token: wrong` | 401 | `require_worker` | manual |
+| A-02 | 媒体无 token / 非白名单名 / 直链 / internal 路径 | — | 401 / 404 / 404 / 404 | `get_media` + nginx | manual（2026-12-08） |
+| A-03 | 续传错位 | offset ≠ .part 大小 | 409 `{size}` | `upload_chunk` | not automated |
+| A-04 | 校验和不符 | sha256 错 | 409，删除该 .part | `complete` | not automated |
+| A-05 | 存储满 | used ≥ cap | 507 | `submit_job` | not automated |
+| A-06 | 无进度时读进度 | 新书 | 200 默认值（以前 500） | `books.py::get_progress` | manual |

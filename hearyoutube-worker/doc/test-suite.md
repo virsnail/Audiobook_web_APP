@@ -1,0 +1,27 @@
+# C3 hearyoutube-worker · Test suite｜测试
+
+Run｜运行：`uv sync && .venv/bin/python -m pytest -q`（`tests/test_worker.py`）。
+
+## Common｜常规
+| ID | Name | Input | Expected | Mechanism | Test |
+|---|---|---|---|---|---|
+| C-01 | json3 解析 | 含 `>>`、`[music]`、`[clears throat]` 的事件 | 标签去掉，说话人标记落在下一个词，逐词时间正确 | `captions.py::parse_json3` | `test_parse_json3_word_offsets_speaker_marks_and_sound_tags` |
+| C-02 | 人工字幕无逐词时间 | 单 seg 事件 | 词均匀分布在事件时长内 | `captions.py::parse_json3` | `test_manual_captions_spread_words_over_the_event` |
+| C-03 | 断句 | "Dr." "3.5" | 不在缩写和小数处断句 | `segment.py::_ends_sentence` | `test_sentences_respect_abbreviations_and_decimals` |
+| C-04 | 语义段大小 | 40 句 | 每段 1–5 句、≤ 26 s、词不丢不重 | `segment.py::group_chunks` | `test_chunks_hold_1_to_5_sentences_and_respect_max_length` |
+| C-05 | 换人说话 | `>>` | 新段 | `group_chunks` | `test_speaker_change_starts_a_new_chunk` |
+| C-06 | 长停顿 | 间隔 > 1.6 s | 新段 | `group_chunks` | `test_long_pause_starts_a_new_chunk` |
+| C-07 | 段边界 | — | 不重叠、不超出视频 | `segment.py::chunk_bounds` | `test_bounds_never_overlap_and_stay_inside_the_video` |
+| C-08 | 选流 | 多语言 m4a、DRC、VP9 | 480p H.264、英文原声非 DRC 128k、zh-Hans 配音 | `download.py::_pick_video/_pick_audio` | `test_format_picking` |
+| C-09 | 翻译分批 | 10×1000 字符 | 每批 ≤ 3500 字符，不丢 | `translate.py::_batches` | `test_batches_respect_the_character_limit` |
+| C-10 | 翻译备用 | 第一个后端报错 | 用第二个 | `translate.py::FallbackTranslator` | `test_fallback_translator_uses_the_next_backend` |
+| C-11 | 端到端出包 | 真实 DOAC 视频 | segments.json 合法，三路时长一致 | `pipeline.py::build_package` | manual：`hyt-worker local <url> <dir>`（2026-12-08 通过） |
+| C-12 | 端到端上传 | 本地 docker 栈 | 服务器文件 sha256 与原件相同（RL1） | `api.py` + backend | manual（2026-12-08 通过） |
+
+## Abnormal｜异常
+| ID | Name | Input | Expected | Mechanism | Test |
+|---|---|---|---|---|---|
+| A-01 | 机器人校验 | YouTube 要求登录 | 任务失败且不重试 | `main.py::process_job` | not automated |
+| A-02 | 上传中断 | 第 N 块失败 | 下次从服务器已有字节续传 | `api.py::upload` 409 分支 | not automated |
+| A-03 | 两个 cron 重叠 | 上一轮未结束 | 第二轮立即退出 | `main.py::cmd_run` flock | not automated |
+| A-04 | 视频无中文配音 | — | 生成 zh_tts.mp3 与每段 `tts` 区间（CBR，区间终点 = 文件时长） | `tts.py::synthesize` | manual（2026-12-08：3 段，7.44 s = ffprobe） |

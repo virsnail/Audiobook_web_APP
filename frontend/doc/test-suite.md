@@ -1,0 +1,29 @@
+# C2 frontend · Test suite｜测试
+
+Run｜运行：`node --test tests/`（`tests/hyt-engine.test.ts`，9 个）。
+
+## Common｜常规
+| ID | Name | Input | Expected | Mechanism | Test |
+|---|---|---|---|---|---|
+| C-01 | N=2, M=1 配音 | 3 段含间隙 | 每段英文 2 遍、中文 1 遍（1.75×）、间隙只播 1 遍、回到段尾继续 | `engine.ts::tick` | `N=2, M=1 with the dub…` |
+| C-02 | TTS 模式 | M=2 | 中文播放 `seg.tts` 区间 | `tick`, `zhRange` | `TTS mode plays…` |
+| C-03 | N=0 / M=0 | — | 跳过对应阶段 | `tick` | `N=0 skips…` |
+| C-04 | N=M=0 | — | 普通连续播放 | `tick` | `N=M=0 is plain playback…` |
+| C-05 | 长暂停 | 重复中暂停 1000 个 tick | 状态不变、结果与不暂停相同 | `tick` | `a long pause…` |
+| C-06 | 关键词段 | 间隙中 | 显示下一段 | `segmentAt` | `segmentAt picks…` |
+| C-07 | 跳段/拖进度 | — | 正确阶段 | `jumpTo`, `seekTo` | `jumpTo and seekTo` |
+| C-08 | 中文字幕选项 | zhSubs true/false | 中文阶段显示中/英 | `subtitleFor` | `subtitles…` |
+| C-09 | TTS 画面循环 | — | 视频在段内循环 | `videoTimeFor` | `TTS Chinese phase loops…` |
+| C-10 | 浏览器实测 N+M | Chromium，真实包 | en1 → en2 → zh@1.75 → 下一段 en1 | `driver.ts` | manual（2026-12-08 通过） |
+| C-11 | 暂停 6 s 后继续 | 中文阶段 | 继续中文并进入下一段 | `driver.ts` | manual（2026-12-08 通过） |
+| C-12 | 刷新恢复 | 中文阶段暂停后刷新 | 同段、同阶段、同秒数、同源、同倍速 | page `persist/restorePosition` | manual（2026-12-08 通过） |
+| C-13 | 聆听模式 | 切换 | 无 video、无关键词、只取 lite 包 | page | manual（2026-12-08 通过） |
+| C-14 | 手机布局 | 390×844 | 视频、字幕、按钮、关键词纵向排列 | page | manual（2026-12-08 通过） |
+
+## Abnormal｜异常
+| ID | Name | Expected | Test |
+|---|---|---|---|
+| A-01 | 媒体加载超时（20 s） | 抛错，页面不崩 | not automated |
+| A-02 | 包未完成（409） | 显示错误和返回链接 | not automated |
+| A-03 | 未登录 | 跳转登录页 | manual |
+| A-04 | iPhone 锁屏 + 方向盘按键 | 继续 N+M；上/下一首 = 上/下一段 | not automated — 作者实测 |

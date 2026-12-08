@@ -1,0 +1,69 @@
+# Cross-component contracts｜跨组件契约
+
+Every interface between components lives only here. Component docs link here, never copy.
+Changing a contract needs a proposal first (root `CLAUDE.md`).｜组件之间的每个接口只记在这里；修改契约先写提案。
+
+## K-01 · C3 worker → C1 backend: jobs API｜任务 API
+- **Transport｜传输**：HTTPS `<your-domain>/api/hyt/worker/*`，header `X-Worker-Token: <HYT_WORKER_TOKEN>`（`hmac.compare_digest`；backend 未配置 token 时整个 API 返回 401）。
+- **Calls｜调用**
+
+| Call | Request | Response |
+|---|---|---|
+| `POST /claim` | — | `204` 无任务；`200 {job_id, url, video_id, max_height, attempt}` |
+| `POST /jobs/{id}/progress` | `{stage ≤30, message ≤500}` | `{ok}`（同时是心跳 heartbeat） |
+| `PUT /jobs/{id}/files/{name}?offset=N` | 原始字节 raw bytes ≤ 16 MiB（worker 用 8 MiB） | `200 {size}`；`409 {size}` = 服务器已有 size 字节，从那里续传 |
+| `POST /jobs/{id}/complete` | `{files:{name:{size,sha256}}, title, channel, duration, segments, zh_audio}` | `{ok}`；`409` 大小/校验不符（该文件需重传） |
+| `POST /jobs/{id}/fail` | `{error ≤2000, retryable}` | `{ok}` |
+
+- **Job states｜状态**：`queued → processing → done | failed`。`processing` 超过 30 分钟无心跳会被重新领取；最多 3 次尝试；可重试失败按 `10 × attempts` 分钟退避（`not_before`）。
+- **File names｜文件名白名单**：`video.mp4, en.m4a, zh.m4a, zh_tts.mp3, thumb.jpg, en.json3, zh.json3, segments.json`。`segments.json` 最后移入目录（完成标志）。
+- **Producer｜生产方**：C3 `hyt_worker/api.py::ApiClient`、`hyt_worker/main.py::process_job`
+- **Consumer｜消费方**：C1 `app/routers/hyt.py::claim / progress / upload_chunk / complete / fail`
+- **Compatibility｜兼容**：只允许新增可选字段；改名或删字段要同时升级两边并在此登记。
+- **On failure｜故障**：backend 不可达 → worker 重试 5 次（5–25 s 退避）后放弃本轮，下次 cron 再来；worker 宕机 → 任务停在 `queued`，用户页面显示"等待家中工作机"。磁盘低于 `HYT_MIN_DISK_FREE_GB` → 上传 507。
+
+## K-02 · C3 worker → C1 backend → C2 frontend: package format｜成品包格式
+- **Where｜位置**：VPS `media/books/hyt/<video_id>/`（Book.storage_path = `hyt/<video_id>`）。
+- **Media files are stored exactly as YouTube served them (red line RL1)**｜媒体文件与 YouTube 原样一致，不转码、不剪切。
+
+| File | Content |
+|---|---|
+| `video.mp4` | 仅画面 H.264 ≤ 480p（无声） |
+| `en.m4a` | 英文原声 AAC |
+| `zh.m4a` *或* `zh_tts.mp3` | YouTube 中文配音（与视频同一时间轴）*或* Edge-TTS 合成的中文（CBR MP3，各段首尾相接） |
+| `thumb.jpg`, `en.json3`, `zh.json3` | 封面；YouTube 英文/中文字幕原件（zh 可能缺失） |
+| `segments.json` | 见下 |
+
+```json
+{"schema": 1, "video_id": "…", "source_url": "…", "title": "…", "channel": "…", "duration": 7379.0,
+ "created_at": "ISO-8601 UTC", "translator": "google-gtx+translators-google",
+ "zh_audio": "dub | tts", "en_captions": "asr | manual",
+ "files": {"video": "video.mp4", "en": "en.m4a", "zh": "zh.m4a | zh_tts.mp3", "thumb": "thumb.jpg|null",
+           "captions_en": "en.json3", "captions_zh": "zh.json3|null"},
+ "segments": [{"i": 0, "start": 0.0, "end": 4.8, "en": "…", "zh": "…", "zh_yt": "…(可选)",
+               "kw": [{"pos": "verb|noun|adj", "word": "as spoken", "lemma": "…", "zh": "…"}],
+               "tts": [0.0, 2.1]}]}
+```
+- **Invariants｜不变量**（backend `_validate_package` 检查）：`schema == 1`；segments 非空；每段 `end > start`；段与段不重叠且按时间排序。`tts` 仅在 `zh_audio == "tts"` 时出现，是 `zh_tts.mp3` 内的秒数区间。
+- **Producer｜生产方**：C3 `hyt_worker/pipeline.py::build_package`
+- **Consumers｜消费方**：C1 `app/routers/hyt.py::complete / get_package`；C2 `src/lib/hyt/engine.ts`、`src/routes/hyt/[bookId]/+page.svelte`
+- **Compatibility｜兼容**：新增字段必须可选；破坏性变化 → `schema: 2`，前端同时支持 1 和 2 后再切换。
+
+## K-03 · C1 backend → C2 frontend: HearYoutube user API｜用户 API
+- `POST /api/hyt/jobs {url}` → job（同一视频已存在则返回现有 job；失败的会重新排队）；`507` 存储满（`HYT_STORAGE_CAP_GB`）或磁盘低。
+- `GET /api/hyt/jobs` → `{jobs[≤50], storage{used_bytes, cap_bytes, disk_free_bytes, min_disk_free_bytes}}`
+- `POST /api/hyt/jobs/{job_id}/retry`（提交者或管理员）
+- `GET /api/hyt/{book_id}/package[?lite=true]` → K-02 的 JSON + `book_id`；`lite` 只留 `i,start,end,tts`（聆听模式省流量）；未完成 `409`。
+- `GET /api/hyt/{book_id}/media/{name}?token=<JWT>` → 见 K-04。
+- 复用的旧接口：`GET /api/books`（`book_type == "hyt"`）、`DELETE /api/books/{id}`（删目录 + 级联删 job）、`GET/PUT /api/books/{id}/progress`、`GET /api/books/{id}/cover`。
+- **Visibility｜可见性**：HearYoutube 书 `is_public = true`，带一个由管理员拥有的共享标签 `HearYoutube`。
+
+## K-04 · C1 backend → C4 gateway: protected media｜受保护媒体
+- Backend 鉴权后返回空响应 + `X-Accel-Redirect: /_hyt_media/hyt/<video_id>/<name>`；nginx `location ^~ /_hyt_media/hyt/ { internal; alias /var/www/media/books/hyt/; }` 发送文件（支持 Range）。
+- 公开路径 `/media/books/hyt/` 被 nginx 显式 404，HearYoutube 文件只能经鉴权访问。
+- **Producer｜生产方**：C1 `app/routers/hyt.py::get_media`；**Consumer｜消费方**：C4 `nginx/conf.d/app.conf`
+- **Compatibility｜兼容**：两边路径必须同时改；media 卷挂载点（backend `/app/media`，nginx `/var/www/media`）不可单独改。
+
+## K-05 · C4 compose → C1 backend: settings｜配置
+`HYT_WORKER_TOKEN`（空 = worker API 关闭）、`HYT_STORAGE_CAP_GB`（默认 15）、`HYT_MIN_DISK_FREE_GB`（默认 20）
+由 `docker-compose.yml` 从 `.env` 传入 backend；backend 读 `app/config.py::Settings`。

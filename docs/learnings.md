@@ -1,0 +1,12 @@
+# Learnings｜AI 在本项目犯过或险些犯的错
+
+Format｜格式：wrong assumption → what is true → how to check next time｜错误假设 → 事实 → 下次怎么查。
+
+| # | Wrong assumption｜错误假设 | Truth｜事实 | Check｜怎么查 |
+|---|---|---|---|
+| L-01 | 云主机能直接用 yt-dlp 下载 YouTube | 数据中心 IP 被 YouTube 要求"登录确认不是机器人"；家庭网络正常（2026-12-08 实测） | 在目标机器上 `yt-dlp -J <url>` 看是否报 "Sign in to confirm" |
+| L-02 | NAS 能装任意 Python wheel / deno | NAS glibc 2.23：manylinux_2_28 wheel 装不上或静默退回纯 Python；deno、node ≥20 跑不了 → 用 Entware QuickJS、NLTK | `ldd --version`；装完检查扩展模块文件名是否 `.so` |
+| L-03 | 仓库里的 `nginx/conf.d/app.conf` 就是线上配置 | 线上曾被直接改过（`/ar` 跳转、`/dk/` 反代）却没提交；已于 2026-12-08 收回仓库 | 部署前在服务器 `git status` / `git diff`，有差异先收回仓库 |
+| L-04 | 仓库 git 身份没问题 | 历史提交用了真实 gmail 作为作者邮箱；已改为 noreply（只影响新提交，旧历史未改写） | `git log --format='%an <%ae> %cn <%ce>'` |
+| L-05 | 一个 `<audio>` 切换 src 后可立即读 currentTime | 加载期间 currentTime 为 0，若此时保存进度会存成 0 → driver 在 busy 时不发快照 | 播放器 E2E：切到中文阶段时刷新页面，看能否回到原位 |
+| L-06 | 书卡"开始阅读"按钮可用 | 它调用的处理函数遇到 button 就 return，按钮一直无效（旧 bug，2026-12-08 修复） | 点按钮看是否跳转 |

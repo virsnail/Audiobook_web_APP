@@ -1,0 +1,34 @@
+# C3 hearyoutube-worker · Architecture｜架构
+
+**Role｜职责**：turn one YouTube URL into the K-02 package and deliver it through K-01.｜把一个 YouTube 链接变成 K-02 成品包，并通过 K-01 交付。
+
+## Runtime｜运行环境
+| Item | Value |
+|---|---|
+| Host｜主机 | 家中 QNAP NAS（aarch64，glibc 2.23），目录 `/share/CACHEDEV1_DATA/projects/hearyoutube-worker` |
+| Why here｜为什么放家里 | YouTube 拒绝云主机 IP（learnings L-01）；NAS 全天在线 |
+| Schedule｜调度 | `/etc/config/crontab` 每 2 分钟 `venv/bin/hyt-worker run`（行尾标记 `# hearyoutube-worker`）；`autorun.sh` 开机后调用 `deploy/nas_setup.sh --boot` 重新补 cron |
+| Concurrency｜并发 | `work/.lock` 上 `fcntl.flock`：上一轮没跑完时新一轮直接退出；每轮最多 3 个任务 |
+| Python | venv，基于 QTS Python3 App 3.12（隐藏依赖：App 停用或升级小版本会让 venv 失效） |
+| JS runtime | Entware `/opt/bin/qjs`（yt-dlp EJS 需要） |
+| Config｜配置 | `.env`（chmod 600）：`HYT_API_BASE`、`HYT_WORKER_TOKEN`、`HYT_JS_RUNTIMES`；可选 `HYT_MAX_HEIGHT`、`HYT_TRANSLATORS`、`HYT_WORK_DIR`、`HYT_LOG_DIR`、`HYT_NLTK_DIR` |
+| Logs｜日志 | `logs/worker.log`（2 MB × 4 轮转） |
+| Disk｜磁盘 | `work/<video_id>/` 处理中约 0.35–0.6 GB，成功后删除；失败的保留以便续传 |
+| Also runs on｜也可在 Mac 运行 | `uv sync && .venv/bin/hyt-worker local <url> <dir>`（不连服务器，测试用） |
+
+## Stack｜技术栈
+| Part | Choice | Pros | Cons | Why this one |
+|---|---|---|---|---|
+| Download | yt-dlp（Python API） | 维护活跃（2026-12 发布），支持多音轨/字幕 | YouTube 常变，需要经常升级 | 唯一可靠的选择；`nas_setup.sh` 每次部署都 `--upgrade` |
+| Segmentation | 自写规则（`segment.py`） | 无模型、无网络；ASR 字幕自带标点、`>>` 说话人标记、逐词时间 | 无标点的长段只能按停顿切 | VPS/NAS 都没有 LLM（作者 2026-12-08 说明） |
+| POS tagging | NLTK perceptron + WordNet | 纯 Python，NAS 能跑 | 准确度低于 spaCy | glibc 2.23 装不了 spaCy 依赖 |
+| Word rarity | wordfreq Zipf | 离线静态词频 | 2023 年后不再更新（数据静态，风险低） | 无更好的离线替代 |
+| Translation | `GoogleGtxTranslator`（直接调 Google 免费端点）→ 备用 `translators` 包 | 免费、无 key；批量请求，一个视频十几次请求 | 非官方端点，可能被限流 | 作者要求 translators 保底；接口 `Translator.translate_batch` 便于将来换免费 LLM |
+| Chinese audio fallback | Edge-TTS `zh-CN-XiaoxiaoNeural` | 免费、AR 已在用 | 需要联网 | 视频没有 YouTube 中文配音时使用 |
+| Upload | httpx，8 MiB 分块 + 断点续传 + sha256 | 宿主机 nginx 单请求上限 20 MB；可续传 | 请求数多 | 不改宿主机 nginx（VPS 规则） |
+
+## Failure model｜故障模型
+- YouTube 机器人校验 → `fail(retryable=False)`，任务失败，停下问作者（RL2）。
+- 其他下载/翻译/网络错误 → `fail(retryable=True)`：后端退避后重新排队，最多 3 次。
+- NAS 断电/重启：处理中的任务 30 分钟无心跳后被重新领取；`work/` 里已下载的文件被复用。
+- 家庭网络故障切到 4G 备份时也会下载（见 backlog G-02）。
