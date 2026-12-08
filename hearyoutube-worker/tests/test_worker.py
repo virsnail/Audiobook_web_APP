@@ -261,3 +261,54 @@ def test_build_package_mixes_llm_results_with_the_plain_fallback(tmp_path, monke
     assert segs[0]["zh"] == "LLM译文" and all(k["zh"] == "语境义" for k in segs[0]["kw"])
     assert segs[1]["zh"] == sentences[1].upper()  # fallback translated the rest
     assert all(k["zh"] for s in segs[1:] for k in s["kw"])  # fallback keyword meanings filled
+
+
+def _dict_translator(handler):
+    import httpx
+    from hyt_worker.translate import GoogleDictTranslator
+    t = GoogleDictTranslator(pause=0)
+    t.client = httpx.Client(transport=httpx.MockTransport(handler))
+    return t
+
+
+def test_google_dict_batches_with_repeated_q_fields_one_answer_each():
+    import httpx
+    from urllib.parse import parse_qsl
+    seen = []
+
+    def handler(request):
+        qs = [v for k, v in parse_qsl(request.content.decode()) if k == "q"]
+        seen.append(len(qs))
+        assert request.url.params["client"] == "dict-chrome-ex"
+        return httpx.Response(200, json=["译" + q for q in qs])
+
+    texts = [f"line {i}\n— reply" for i in range(5)]
+    assert _dict_translator(handler).translate_batch(texts) == ["译" + t for t in texts]
+    assert seen == [5]  # one request for the whole small batch
+
+
+def test_a_google_429_skips_the_other_google_endpoint_but_not_other_providers(monkeypatch):
+    import httpx
+    import pytest
+    from hyt_worker.translate import FallbackTranslator, GoogleGtxTranslator, RateLimited
+
+    gtx_calls = []
+    gtx = GoogleGtxTranslator(pause=0)
+    gtx.client = httpx.Client(transport=httpx.MockTransport(lambda r: gtx_calls.append(r) or httpx.Response(200, json=[[["x"]]])))
+    dict429 = _dict_translator(lambda r: httpx.Response(429))
+    with pytest.raises(RateLimited):
+        FallbackTranslator([dict429, gtx]).translate_batch(["hello"])
+    assert gtx_calls == []  # a 429 is respected, not routed around
+    other = _Upper()  # a different provider may still be asked
+    assert FallbackTranslator([dict429, gtx, other]).translate_batch(["a"]) == ["A"]
+
+
+def test_a_broken_dict_endpoint_falls_back_to_gtx(monkeypatch):
+    import httpx
+    from hyt_worker import translate
+    from hyt_worker.translate import FallbackTranslator, GoogleGtxTranslator
+    monkeypatch.setattr(translate.time, "sleep", lambda s: None)
+    broken = _dict_translator(lambda r: httpx.Response(200, json={"changed": "format"}))
+    gtx = GoogleGtxTranslator(pause=0)
+    gtx.client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=[[["你好", "hello"]]])))
+    assert FallbackTranslator([broken, gtx]).translate_batch(["hello"]) == ["你好"]

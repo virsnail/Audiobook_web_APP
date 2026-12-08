@@ -22,6 +22,9 @@ Run｜运行：`uv sync && .venv/bin/python -m pytest -q`（`tests/test_worker.p
 | C-16 | 429 立即停止 | Google 返回 429 | 只请求 1 次，整条链抛 `RateLimited` | `translate.py::GoogleGtxTranslator._one` | `test_http_429_stops_at_once_and_marks_the_chain_rate_limited` |
 | C-17 | LLM 分批与缓存 | 第 2 批 500 | 第 1 批保留，失败的为 None；重试只补缺 | `llm.py::LlmLesson.run` | `test_llm_lesson_parses_batches_caches_and_leaves_failures_to_the_fallback` |
 | C-18 | LLM 与免费翻译合并 | LLM 只完成第 1 段 | 第 1 段用 LLM 译文和语境义，其余用后备翻译 | `pipeline.py::build_package` | `test_build_package_mixes_llm_results_with_the_plain_fallback`（需要 NLTK 数据） |
+| C-19 | dict 批量一一对应 | 5 段（含换行和 "— "） | 1 次请求、5 个结果、顺序一致 | `translate.py::GoogleDictTranslator` | `test_google_dict_batches_with_repeated_q_fields_one_answer_each` |
+| C-20 | 429 不绕开 | dict 返回 429 | 不再请求 gtx，抛 RateLimited；其他服务商仍可用 | `translate.py::FallbackTranslator` | `test_a_google_429_skips_the_other_google_endpoint_but_not_other_providers` |
+| C-21 | dict 改版 | 返回非数组 | 换到 gtx | `GoogleDictTranslator._post` | `test_a_broken_dict_endpoint_falls_back_to_gtx` |
 | C-12 | 端到端上传 | 本地 docker 栈 | 服务器文件 sha256 与原件相同（RL1） | `api.py` + backend | manual（2026-12-08 通过） |
 
 ## Abnormal｜异常

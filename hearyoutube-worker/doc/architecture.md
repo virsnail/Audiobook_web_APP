@@ -24,7 +24,7 @@
 | POS tagging | NLTK perceptron + WordNet | 纯 Python，NAS 能跑 | 准确度低于 spaCy | glibc 2.23 装不了 spaCy 依赖 |
 | Word rarity | wordfreq Zipf | 离线静态词频 | 2023 年后不再更新（数据静态，风险低） | 无更好的离线替代 |
 | LLM（可选） | `llm.py::LlmLesson`，任意 OpenAI 兼容接口（`HYT_LLM_BASE_URL/MODEL/API_KEY`）；一次调用同时给出整段译文和关键词语境义，每批 20 段，缓存 `work/<id>/lesson.json` | 译文更自然；关键词按语境解释 | 需要作者申请 key；免费额度有限（Groq 约每天 20 万 token，一个 2 小时视频约用一半） | 作者同意 Q09b（2026-12-08）；没配 key 时完全不启用；失败的批次交给下面的免费翻译 |
-| Translation | `CachedTranslator` 包住 `FallbackTranslator`：`GoogleGtxTranslator` → `translators:bing` → `translators:alibaba` | 免费、无 key；Google 批量请求，一个视频十几次；已完成的翻译每 40 条存进 `work/<id>/translations.json`，重试只补缺的 | Google 端点非官方，家里 IP 会被 429 限流（2026-12-08 实测）；Bing/Alibaba 逐句翻译较慢（约 2–6 s/句） | 作者要求 translators 保底；Bing/Alibaba 不受 Google 限流影响；接口 `Translator.translate_batch` 便于将来换免费 LLM |
+| Translation（免费保底，无 key） | `CachedTranslator` → `FallbackTranslator`：**`google-dict`**（`translate_a/t?client=dict-chrome-ex`，主）→ `google-gtx`（`translate_a/single?client=gtx`，辅） | 不要 key；`dict-chrome-ex` 原生批量（多个 `q` → 等长数组，不会错位）；两种不同的客户端标识和响应格式，Google 改掉其中一个，另一个还能用 | 非官方接口，没有服务保证；随时可能被 Google 调整 | 2026-12-08 调研：Google 从 2026-09-14 起对 `gtx` 这个客户端标识本身返回 429（多个网络复现），`dict-chrome-ex` 实测稳定；NAS 实测同一分钟 dict 200、gtx 429。收到 429 时同一服务商的其他接口不再尝试（尊重限流，不绕开），任务退避 3 h |
 | Chinese audio fallback | Edge-TTS `zh-CN-XiaoxiaoNeural` | 免费、AR 已在用 | 需要联网 | 视频没有 YouTube 中文配音时使用 |
 | Upload | httpx，8 MiB 分块 + 断点续传 + sha256 | 宿主机 nginx 单请求上限 20 MB；可续传 | 请求数多 | 不改宿主机 nginx（VPS 规则） |
 

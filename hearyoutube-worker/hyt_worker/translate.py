@@ -11,6 +11,7 @@ import logging
 import json
 from pathlib import Path
 import time
+from urllib.parse import urlencode
 from typing import Protocol
 
 import httpx
@@ -47,10 +48,65 @@ class RateLimited(RuntimeError):
     """The service said "too many requests" (HTTP 429). Stop asking; the job waits hours, not seconds."""
 
 
+class GoogleDictTranslator:
+    """Keyless Google Translate, `translate_a/t?client=dict-chrome-ex` (the Chrome dictionary client).
+
+    The primary free path since Google began answering 429 to the `gtx` client id itself
+    (reported from many networks from 2026-09-14; measured on the NAS 2026-12-08: dict-chrome-ex 200,
+    gtx 429 at the same minute). It batches natively: many `q` fields in, a JSON array of the same
+    length out, so chunks never have to be glued together and split again.
+    """
+
+    name = "google-dict"
+    provider = "google"
+    URL = "https://translate.googleapis.com/translate_a/t"
+
+    def __init__(self, target: str = "zh-CN", pause: float = 3.0) -> None:
+        self.target = target
+        self.pause = pause  # polite delay between requests
+        self.client = httpx.Client(timeout=30, headers={"User-Agent": "Mozilla/5.0"})
+
+    def _post(self, texts: list[str]) -> list[str]:
+        body = urlencode([("q", t) for t in texts])
+        for attempt in range(3):
+            try:
+                r = self.client.post(self.URL, params={"client": "dict-chrome-ex", "sl": "en", "tl": self.target},
+                                     content=body, headers={"Content-Type": "application/x-www-form-urlencoded"})
+                if r.status_code == 429:
+                    raise RateLimited("google-dict: HTTP 429 Too Many Requests")
+                r.raise_for_status()
+                data = r.json()
+                if not isinstance(data, list):
+                    raise ValueError(f"expected a JSON array, got {str(data)[:80]}")
+                # ["译文", …] when the source language is given; [["译文", "en"], …] with sl=auto.
+                out = [x[0] if isinstance(x, list) else x for x in data]
+                if len(out) != len(texts) or not all(isinstance(x, str) for x in out):
+                    raise ValueError(f"expected {len(texts)} strings, got {str(data)[:80]}")
+                return out
+            except RateLimited:
+                raise
+            except (httpx.HTTPError, ValueError, IndexError, TypeError) as e:
+                if attempt == 2:
+                    raise RuntimeError(f"google-dict: {e}") from e
+                wait = 2 ** (attempt + 2)
+                log.warning("google-dict failed (%s), retry in %ss", e, wait)
+                time.sleep(wait)
+        raise AssertionError("unreachable")
+
+    def translate_batch(self, texts: list[str]) -> list[str]:
+        result: list[str] = [""] * len(texts)
+        for idx in _batches(texts):
+            for i, zh in zip(idx, self._post([texts[i] for i in idx])):
+                result[i] = zh.strip()
+            time.sleep(self.pause)
+        return result
+
+
 class GoogleGtxTranslator:
     """Google Translate's free web endpoint (the same one `translators` uses), called directly."""
 
     name = "google-gtx"
+    provider = "google"
     URL = "https://translate.googleapis.com/translate_a/single"
 
     def __init__(self, target: str = "zh-CN", pause: float = 3.0) -> None:
@@ -106,6 +162,7 @@ class TranslatorsLibTranslator:
     def __init__(self, engine: str = "google") -> None:
         self.engine = engine
         self.name = f"translators-{engine}"
+        self.provider = engine
 
     def translate_batch(self, texts: list[str]) -> list[str]:
         import translators as ts  # imported lazily: it probes the network on import
@@ -122,7 +179,12 @@ class TranslatorsLibTranslator:
 
 
 class FallbackTranslator:
-    """Try each translator in order; the first that succeeds for the whole batch wins."""
+    """Try each translator in order; the first that succeeds for the whole batch wins.
+
+    A 429 is respected, not routed around: once a provider says "too many requests", the chain skips
+    every other backend of the same provider and the job backs off (RateLimited). Other failures
+    (endpoint changed, server error, bad answer) move on to the next backend.
+    """
 
     def __init__(self, chain: list[Translator]) -> None:
         self.chain = chain
@@ -133,7 +195,12 @@ class FallbackTranslator:
             return []
         last: Exception | None = None
         limited = False
+        limited_providers: set[str] = set()
         for t in self.chain:
+            provider = getattr(t, "provider", t.name)
+            if provider in limited_providers:
+                log.info("skipping %s: %s already said 429", t.name, provider)
+                continue
             try:
                 out = t.translate_batch(texts)
                 if len(out) == len(texts):
@@ -141,7 +208,9 @@ class FallbackTranslator:
             except Exception as e:  # noqa: BLE001 - any backend failure means "try the next one"
                 log.warning("translator %s failed: %s", t.name, e)
                 last = e
-                limited |= isinstance(e, RateLimited)
+                if isinstance(e, RateLimited):
+                    limited = True
+                    limited_providers.add(provider)
         if limited:
             raise RateLimited(f"all translators failed, rate limited: {last}")
         raise RuntimeError(f"all translators failed: {last}")
@@ -175,11 +244,16 @@ class CachedTranslator:
         return [self.cache[t] for t in texts]
 
 
-def make_translator(spec: str = "google-gtx,translators:bing,translators:alibaba") -> Translator:
-    """`spec` is a comma list: `google-gtx`, or `translators[:engine]` (engine defaults to google)."""
+DEFAULT_SPEC = "google-dict,google-gtx"
+
+
+def make_translator(spec: str = DEFAULT_SPEC) -> Translator:
+    """`spec` is a comma list: `google-dict`, `google-gtx`, or `translators[:engine]`."""
     chain: list[Translator] = []
     for name in (n.strip() for n in spec.split(",")):
-        if name == "google-gtx":
+        if name == "google-dict":
+            chain.append(GoogleDictTranslator())
+        elif name == "google-gtx":
             chain.append(GoogleGtxTranslator())
         elif name.startswith("translators"):
             chain.append(TranslatorsLibTranslator(name.partition(":")[2] or "google"))

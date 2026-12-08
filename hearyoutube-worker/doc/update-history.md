@@ -7,4 +7,5 @@
 - **Do not revert because｜不要改回**：媒体不转码是红线 RL1；中文按"英文段"翻译保证段数一一对应（作者需求 3）。
 - **2026-12-08 first production run｜首次线上运行**：① 工作机在 NAS 上找不到 `.env`（非可编辑安装，learnings L-07）→ `main.py::_app_dir`；② Google 对家里 IP 返回 429，`translators` 默认引擎也是 Google，等于没有备用 → 加 Bing、Alibaba 和翻译缓存。
 - **Q09 (2026-12-08, 作者同意 c)**：a) 遇到 429 礼貌退避：Google 批次间隔 3 s，收到 429 立刻停，任务 3 h 后再试且不计尝试次数；b) 可选 LLM（OpenAI 兼容接口），关键词选择移到翻译之前，以便 LLM 同时给出语境义。
+- **Keyless Google baseline (2026-12-08, 作者要求)**：调研后改为 `dict-chrome-ex` 为主、`gtx` 为辅；默认链去掉在 NAS 上用不了的 Bing/Alibaba（仍可通过 `HYT_TRANSLATORS` 配置）。依据：gtt issue #43（gtx 客户端被封，多网络复现）、QTranslate PR #433（dict-chrome-ex 34/34 成功，中位 182 ms；client=at 第 7 次起 429，所以不用 at）。**不要改回 gtx 为主**。
 - **Measured｜实测**：2 小时 3 分的 DOAC 视频在 Mac 上约 3.5 分钟出包：579 段，中位 14 s；有中文配音，三路时长一致（7379 s）。关键词三项齐全 67%（其余是很短的段）。

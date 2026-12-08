@@ -36,7 +36,7 @@ Changing a contract needs a proposal first (root `CLAUDE.md`).｜组件之间的
 
 ```json
 {"schema": 1, "video_id": "…", "source_url": "…", "title": "…", "channel": "…", "duration": 7379.0,
- "created_at": "ISO-8601 UTC", "translator": "llm:<model>+google-gtx+translators-bing+translators-alibaba",
+ "created_at": "ISO-8601 UTC", "translator": "llm:<model>+google-dict+google-gtx",
  "zh_audio": "dub | tts", "en_captions": "asr | manual",
  "files": {"video": "video.mp4", "en": "en.m4a", "zh": "zh.m4a | zh_tts.mp3", "thumb": "thumb.jpg|null",
            "captions_en": "en.json3", "captions_zh": "zh.json3|null"},

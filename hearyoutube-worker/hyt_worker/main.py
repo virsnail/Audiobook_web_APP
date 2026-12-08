@@ -24,7 +24,7 @@ from .api import ApiClient
 from .download import DownloadError
 from .pipeline import build_package, upload_files
 from .llm import LlmLesson
-from .translate import CachedTranslator, RateLimited, make_translator
+from .translate import DEFAULT_SPEC, CachedTranslator, RateLimited, make_translator
 
 def _app_dir() -> Path:
     """The project folder (holds .env, work/, logs/, nltk_data/).
@@ -88,7 +88,7 @@ def _settings() -> dict:
         "work": work,
         "nltk": Path(os.environ.get("HYT_NLTK_DIR", ROOT / "nltk_data")),
         "max_height": int(os.environ.get("HYT_MAX_HEIGHT", "480")),
-        "translators": os.environ.get("HYT_TRANSLATORS", "google-gtx,translators:bing,translators:alibaba"),
+        "translators": os.environ.get("HYT_TRANSLATORS", DEFAULT_SPEC),
         "js": js_runtimes_from_env(),
     }
 
