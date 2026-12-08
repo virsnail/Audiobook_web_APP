@@ -1007,8 +1007,13 @@ async def update_book_tags(
                 detail=f"以下标签不存在或不属于你: {[str(i) for i in invalid]}"
             )
     
-    # 删除现有关联
-    await db.execute(delete(BookTag).where(BookTag.book_id == book_id))
+    # 删除现有关联：只删当前用户自己的标签，保留他人的标签（例如管理员拥有的 HearYoutube 标签）
+    await db.execute(
+        delete(BookTag).where(
+            BookTag.book_id == book_id,
+            BookTag.tag_id.in_(select(Tag.id).where(Tag.owner_id == current_user.id)),
+        )
+    )
     
     # 创建新关联
     for tag_id in body.tag_ids:

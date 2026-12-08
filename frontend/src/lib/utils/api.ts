@@ -149,7 +149,7 @@ export interface Book {
   total_duration?: number;
   total_segments?: number;
   is_public: boolean;
-  book_type?: string; // "txt" | "epub"
+  book_type?: string; // "txt" | "epub" | "hyt" (HearYoutube)
   epub_structure?: string; // JSON for EPUB metadata
   processing_status?: string; // "ready" | "processing" | "failed"
   processing_error?: string;

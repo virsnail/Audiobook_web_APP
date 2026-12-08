@@ -60,7 +60,7 @@ class BookProgressResponse(BaseModel):
     current_position: float
     current_segment: int
     playback_speed: float
-    updated_at: datetime
+    updated_at: Optional[datetime] = None  # None = no progress saved yet (was a 500 before)
     
     class Config:
         from_attributes = True

@@ -346,7 +346,12 @@
       alert("没有可播放的书籍 No books to play");
       return;
     }
-    const ids = visibleBooks.map(b => b.id);
+    // HearYoutube 视频有自己的 N+M 播放器，不进入有声书连播列表
+    const ids = visibleBooks.filter(b => b.book_type !== "hyt").map(b => b.id);
+    if (ids.length === 0) {
+      alert("没有可连播的有声书 No audiobooks to play");
+      return;
+    }
     const firstId = ids[0];
     goto(`${resolve('/reader/[bookId]', { bookId: String(firstId) })}?playlist=${ids.join(',')}`);
   }
@@ -354,6 +359,15 @@
   // 点击书籍
   function handleBookClick(book: Book, e: MouseEvent) {
     if ((e.target as HTMLElement).closest("button")) return;
+    openBook(book);
+  }
+
+  // 打开书籍（HearYoutube 视频进入自己的播放器）
+  function openBook(book: Book) {
+    if (book.book_type === "hyt") {
+      goto(book.processing_status === "ready" ? resolve('/hyt/[bookId]', { bookId: String(book.id) }) : resolve('/hyt'));
+      return;
+    }
     goto(resolve('/reader/[bookId]', { bookId: String(book.id) }));
   }
 
@@ -612,6 +626,18 @@
               />
             </svg>
             <span class="hidden sm:inline">上传 Upload</span>
+          </a>
+
+          <!-- HearYoutube：提交 YouTube 链接 -->
+          <a
+            href={resolve('/hyt')}
+            class="flex items-center gap-2 px-4 py-2 bg-red-500 text-white rounded-xl hover:bg-red-600 transition-colors"
+            title="HearYoutube｜双语听力"
+          >
+            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M10 15.5v-7l6 3.5-6 3.5zM21.6 7.2a2.5 2.5 0 0 0-1.8-1.8C18.2 5 12 5 12 5s-6.2 0-7.8.4A2.5 2.5 0 0 0 2.4 7.2 26 26 0 0 0 2 12a26 26 0 0 0 .4 4.8 2.5 2.5 0 0 0 1.8 1.8C5.8 19 12 19 12 19s6.2 0 7.8-.4a2.5 2.5 0 0 0 1.8-1.8A26 26 0 0 0 22 12a26 26 0 0 0-.4-4.8z"/>
+            </svg>
+            <span class="hidden sm:inline">HearYoutube</span>
           </a>
 
           <!-- 用户菜单 -->
@@ -969,7 +995,7 @@
                   <div class="mt-3 flex items-start justify-between gap-2 flex-wrap">
                     <div class="flex items-center gap-2">
                       <button
-                        onclick={(e) => handleBookClick(book, e)}
+                        onclick={() => openBook(book)}
                         class="flex items-center text-blue-600 text-sm font-medium hover:text-blue-700 transition-colors"
                       >
                         <span>开始阅读 Read</span>

@@ -1,0 +1,136 @@
+"""Turn one YouTube URL into the HearYoutube package (segments.json + untouched media)."""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Callable
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .captions import parse_json3
+from .download import Downloaded, download_all
+from .keywords import KeywordPicker
+from .segment import chunk_bounds, chunk_text, group_chunks, split_sentences
+from .translate import Translator
+
+log = logging.getLogger(__name__)
+
+SCHEMA = 1
+Progress = Callable[[str, str], None]
+
+
+def _zh_caption_texts(path: Path, bounds: list[tuple[float, float]]) -> list[str]:
+    """YouTube's own Chinese captions, assigned to the chunk they overlap most."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    out: list[list[str]] = [[] for _ in bounds]
+    j = 0
+    for ev in data.get("events", []):
+        segs = ev.get("segs")
+        if not segs or "tStartMs" not in ev:
+            continue
+        text = "".join(s.get("utf8", "") for s in segs).replace("\n", "").strip()
+        if not text:
+            continue
+        s0 = ev["tStartMs"] / 1000
+        s1 = s0 + ev.get("dDurationMs", 0) / 1000
+        while j < len(bounds) - 1 and bounds[j][1] <= s0:
+            j += 1
+        best, best_ov = None, 0.0
+        for k in range(max(0, j - 1), min(len(bounds), j + 3)):
+            ov = min(s1, bounds[k][1]) - max(s0, bounds[k][0])
+            if ov > best_ov:
+                best, best_ov = k, ov
+        if best is not None:
+            out[best].append(text)
+    return ["".join(x) for x in out]
+
+
+def build_package(
+    url: str,
+    work: Path,
+    translator: Translator,
+    nltk_dir: Path,
+    max_height: int = 480,
+    js_runtimes: dict | None = None,
+    progress: Progress = lambda stage, msg: None,
+) -> dict:
+    progress("downloading", "Downloading video, audio and captions｜下载视频、音频和字幕")
+    dl: Downloaded = download_all(url, work, max_height=max_height, js_runtimes=js_runtimes)
+
+    progress("segmenting", "Splitting captions into meaning chunks｜按语义切分字幕")
+    words = parse_json3(work / "en.json3")
+    if not words:
+        raise RuntimeError("English captions contain no words")
+    chunks = group_chunks(split_sentences(words))
+    duration = dl.duration or chunks[-1].end
+    bounds = chunk_bounds(chunks, duration)
+    en_texts = [chunk_text(c) for c in chunks]
+
+    progress("translating", f"Translating {len(chunks)} chunks ({translator.name})｜翻译 {len(chunks)} 段")
+    zh_texts = translator.translate_batch(en_texts)
+
+    progress("keywords", "Picking key words｜提取关键词")
+    picker = KeywordPicker(nltk_dir)
+    kws = [picker.pick(t) for t in en_texts]
+    lemmas = sorted({k.lemma for ks in kws for k in ks})
+    lemma_zh = dict(zip(lemmas, translator.translate_batch(lemmas)))
+    for ks in kws:
+        for k in ks:
+            k.zh = lemma_zh.get(k.lemma, "")
+
+    zh_yt = _zh_caption_texts(work / "zh.json3", bounds) if dl.has_zh_captions else None
+
+    tts_offsets = None
+    if not dl.has_zh_audio:
+        progress("tts", "No Chinese dub: generating Chinese speech｜无中文配音，生成中文语音")
+        from .tts import synthesize
+
+        tts_offsets = synthesize(zh_texts, work)
+
+    segments = []
+    for i, c in enumerate(chunks):
+        seg = {
+            "i": i,
+            "start": bounds[i][0],
+            "end": bounds[i][1],
+            "en": en_texts[i],
+            "zh": zh_texts[i],
+            "kw": [k.to_json() for k in kws[i]],
+        }
+        if zh_yt is not None and zh_yt[i]:
+            seg["zh_yt"] = zh_yt[i]
+        if tts_offsets:
+            seg["tts"] = list(tts_offsets[i])
+        segments.append(seg)
+
+    files = {
+        "video": "video.mp4",
+        "en": "en.m4a",
+        "zh": "zh.m4a" if dl.has_zh_audio else "zh_tts.mp3",
+        "thumb": "thumb.jpg" if (work / "thumb.jpg").exists() else None,
+        "captions_en": "en.json3",
+        "captions_zh": "zh.json3" if dl.has_zh_captions else None,
+    }
+    package = {
+        "schema": SCHEMA,
+        "video_id": dl.video_id,
+        "source_url": url,
+        "title": dl.title,
+        "channel": dl.channel,
+        "duration": duration,
+        "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "translator": translator.name,
+        "zh_audio": "dub" if dl.has_zh_audio else "tts",
+        "en_captions": dl.en_caption_kind,
+        "files": files,
+        "segments": segments,
+    }
+    (work / "segments.json").write_text(json.dumps(package, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    return package
+
+
+def upload_files(package: dict) -> list[str]:
+    """Files to upload, segments.json last (the backend treats it as the commit marker)."""
+    names = [n for n in package["files"].values() if n]
+    return names + ["segments.json"]

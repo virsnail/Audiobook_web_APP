@@ -1,0 +1,174 @@
+"""Entry point.
+
+  hyt-worker run              claim queued jobs from the AR backend and process them (cron)
+  hyt-worker local URL DIR    build a package into DIR without the backend (testing)
+
+Configuration comes from environment variables, optionally loaded from `.env` next to
+pyproject.toml (see .env.example). The worker token is never logged.
+"""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import logging
+import os
+import shutil
+import sys
+import time
+import traceback
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
+from .api import ApiClient
+from .download import DownloadError
+from .pipeline import build_package, upload_files
+from .translate import make_translator
+
+ROOT = Path(__file__).resolve().parent.parent
+MAX_JOBS_PER_RUN = 3
+
+
+def load_env(path: Path) -> None:
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+def js_runtimes_from_env() -> dict | None:
+    """HYT_JS_RUNTIMES="node:/opt/bin/node,quickjs:/opt/bin/qjs" -> yt-dlp js_runtimes dict."""
+    spec = os.environ.get("HYT_JS_RUNTIMES", "").strip()
+    if not spec:
+        return None
+    out: dict = {}
+    for item in spec.split(","):
+        name, _, path = item.strip().partition(":")
+        out[name] = {"path": path} if path else {}
+    return out
+
+
+def setup_logging(log_dir: Path) -> None:
+    log_dir.mkdir(parents=True, exist_ok=True)
+    fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
+    fh = RotatingFileHandler(log_dir / "worker.log", maxBytes=2_000_000, backupCount=3)
+    fh.setFormatter(fmt)
+    sh = logging.StreamHandler()
+    sh.setFormatter(fmt)
+    root = logging.getLogger()
+    root.setLevel(logging.INFO)
+    root.handlers[:] = [fh, sh]
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+
+
+def _settings() -> dict:
+    work = Path(os.environ.get("HYT_WORK_DIR", ROOT / "work"))
+    return {
+        "work": work,
+        "nltk": Path(os.environ.get("HYT_NLTK_DIR", ROOT / "nltk_data")),
+        "max_height": int(os.environ.get("HYT_MAX_HEIGHT", "480")),
+        "translators": os.environ.get("HYT_TRANSLATORS", "google-gtx,translators"),
+        "js": js_runtimes_from_env(),
+    }
+
+
+def process_job(api: ApiClient, job: dict, cfg: dict) -> None:
+    log = logging.getLogger("job")
+    job_id = job["job_id"]
+    work = cfg["work"] / job["video_id"]
+    log.info("job %s: %s", job_id, job["url"])
+
+    def progress(stage: str, msg: str) -> None:
+        log.info("[%s] %s", stage, msg)
+        api.progress(job_id, stage, msg)
+
+    try:
+        package = build_package(
+            job["url"], work, make_translator(cfg["translators"]), cfg["nltk"],
+            max_height=int(job.get("max_height") or cfg["max_height"]),
+            js_runtimes=cfg["js"], progress=progress,
+        )
+        names = upload_files(package)
+        total = sum((work / n).stat().st_size for n in names)
+        done_before = 0
+        manifest = {}
+        last_report = 0.0
+        for n in names:
+            def on_chunk(sent: int, size: int, base=done_before, name=n) -> None:
+                nonlocal last_report
+                if time.time() - last_report > 20:
+                    last_report = time.time()
+                    pct = 100 * (base + sent) / max(total, 1)
+                    progress("uploading", f"Uploading {name} · {pct:.0f}%｜上传中")
+            manifest[n] = api.upload(job_id, work / n, on_chunk)
+            done_before += manifest[n]["size"]
+        api.complete(job_id, {
+            "files": manifest,
+            "title": package["title"],
+            "channel": package["channel"],
+            "duration": package["duration"],
+            "segments": len(package["segments"]),
+            "zh_audio": package["zh_audio"],
+        })
+        log.info("job %s done: %d segments", job_id, len(package["segments"]))
+        shutil.rmtree(work, ignore_errors=True)
+    except DownloadError as e:
+        log.error("job %s download failed: %s", job_id, e)
+        msg = str(e)
+        # A bot check means YouTube now blocks this connection too: retrying will not help (RL2).
+        api.fail(job_id, msg, retryable="confirm you" not in msg)
+    except Exception as e:  # noqa: BLE001 - report every failure to the backend, then go on
+        log.error("job %s failed: %s\n%s", job_id, e, traceback.format_exc())
+        api.fail(job_id, f"{type(e).__name__}: {e}", retryable=True)
+
+
+def cmd_run() -> int:
+    cfg = _settings()
+    base = os.environ.get("HYT_API_BASE")
+    token = os.environ.get("HYT_WORKER_TOKEN")
+    if not base or not token:
+        logging.error("HYT_API_BASE and HYT_WORKER_TOKEN must be set (.env)")
+        return 2
+    cfg["work"].mkdir(parents=True, exist_ok=True)
+    lock = open(cfg["work"] / ".lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return 0  # the previous run is still working
+    api = ApiClient(base, token)
+    for _ in range(MAX_JOBS_PER_RUN):
+        job = api.claim()
+        if not job:
+            break
+        process_job(api, job, cfg)
+    return 0
+
+
+def cmd_local(url: str, out: str) -> int:
+    cfg = _settings()
+    pkg = build_package(url, Path(out), make_translator(cfg["translators"]), cfg["nltk"],
+                        max_height=cfg["max_height"], js_runtimes=cfg["js"],
+                        progress=lambda s, m: logging.info("[%s] %s", s, m))
+    logging.info("built %d segments, zh audio: %s", len(pkg["segments"]), pkg["zh_audio"])
+    return 0
+
+
+def main() -> None:
+    load_env(ROOT / ".env")
+    setup_logging(Path(os.environ.get("HYT_LOG_DIR", ROOT / "logs")))
+    p = argparse.ArgumentParser(prog="hyt-worker")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("run")
+    lp = sub.add_parser("local")
+    lp.add_argument("url")
+    lp.add_argument("out")
+    a = p.parse_args()
+    sys.exit(cmd_run() if a.cmd == "run" else cmd_local(a.url, a.out))
+
+
+if __name__ == "__main__":
+    main()

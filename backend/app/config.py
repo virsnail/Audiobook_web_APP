@@ -40,6 +40,12 @@ class Settings(BaseSettings):
     ADMIN_EMAIL: str = ""
     ADMIN_PASSWORD: str = ""
     
+    # HearYoutube (home worker pulls jobs; see docs/contracts.md)
+    HYT_WORKER_TOKEN: str = ""  # empty = worker API disabled
+    HYT_STORAGE_CAP_GB: float = 15.0  # new URLs are refused above this
+    HYT_MIN_DISK_FREE_GB: float = 20.0  # uploads are refused below this (VPS rule D06)
+    HYT_MAX_HEIGHT: int = 480
+
     # 邀请码
     INVITATION_CODE_LENGTH: int = 8
     INITIAL_INVITATION_CODES: int = 5

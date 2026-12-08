@@ -39,6 +39,10 @@ services:
       - SMTP_FROM=${SMTP_FROM}
       - ADMIN_EMAIL=${ADMIN_EMAIL}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD}
+      # HearYoutube: token shared with the home worker (empty = worker API off)
+      - HYT_WORKER_TOKEN=${HYT_WORKER_TOKEN:-}
+      - HYT_STORAGE_CAP_GB=${HYT_STORAGE_CAP_GB:-15}
+      - HYT_MIN_DISK_FREE_GB=${HYT_MIN_DISK_FREE_GB:-20}
     volumes:
       - ./media:/app/media
     depends_on:

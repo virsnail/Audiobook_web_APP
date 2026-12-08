@@ -1,0 +1,26 @@
+[project]
+name = "hyt-worker"
+version = "0.1.0"
+description = "HearYoutube home worker: download, segment, translate and upload YouTube videos for the AR site"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "yt-dlp[default]>=2026.12.6",
+    "httpx>=0.28",
+    "nltk>=3.9",
+    "wordfreq>=3.1",
+    "edge-tts>=7.2",
+    "translators>=6.0",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[project.scripts]
+hyt-worker = "hyt_worker.main:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

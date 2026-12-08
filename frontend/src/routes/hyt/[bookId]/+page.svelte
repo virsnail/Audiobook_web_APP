@@ -1,0 +1,465 @@
+<!--
+  HearYoutube player: N+M bilingual repetition per semantic segment.
+  Logic: $lib/hyt/engine.ts (pure, unit-tested) + $lib/hyt/driver.ts (media elements).
+  Modes: video (picture + sound), audio (sound + subtitles + key words, no video download),
+         listen (sound only: no subtitles, no key words, timing-only package) for driving.
+-->
+<script lang="ts">
+  import { onMount, onDestroy, tick as svelteTick } from 'svelte';
+  import { page } from '$app/state';
+  import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  import { authStore } from '$lib/stores/auth.svelte.ts';
+  import { saveProgress, getProgress } from '$lib/utils/api';
+  import { getPackage, mediaUrl, type HytPackage } from '$lib/hyt/api';
+  import { HytDriver, type DriverSnapshot } from '$lib/hyt/driver';
+  import { subtitleFor, type PlayState, type Settings, type Source } from '$lib/hyt/engine';
+
+  type Mode = 'video' | 'audio' | 'listen';
+  interface Prefs extends Settings { zhSubs: boolean; mode: Mode }
+
+  const PREFS_KEY = 'hyt_prefs_v1';
+  const DEFAULT_PREFS: Prefs = { N: 2, M: 1, x0: 1.0, xch: 1.75, zhSubs: false, mode: 'video' };
+  const bookId = page.params.bookId as string;
+  const POS_KEY = `hyt_pos_${bookId}`;
+
+  let prefs = $state<Prefs>(loadPrefs());
+  let pkg = $state<HytPackage | null>(null);
+  let loadError = $state('');
+  let snap = $state<DriverSnapshot | null>(null);
+  let audioEl = $state<HTMLAudioElement | null>(null);
+  let videoEl = $state<HTMLVideoElement | null>(null);
+  let showSettings = $state(false);
+  let showTranscript = $state(false);
+  let driver: HytDriver | null = null;
+  let lastServerSave = 0;
+  let lastLocalSave = 0;
+  let transcriptEl = $state<HTMLElement | null>(null);
+
+  const segs = $derived(pkg?.segments ?? []);
+  const k = $derived(snap ? Math.min(snap.state.k, segs.length - 1) : 0);
+  const current = $derived(segs[k]);
+  const sub = $derived(snap && prefs.mode !== 'listen' ? subtitleFor(snap.state, snap.t, segs, prefs.zhSubs) : null);
+  const phaseLabel = $derived.by(() => {
+    if (!snap) return '';
+    const st = snap.state;
+    if (st.phase === 'en') return `English｜英文 ${st.rep}/${prefs.N}`;
+    if (st.phase === 'zh') return `中文｜Chinese ${st.rep}/${prefs.M}`;
+    return 'Normal｜正常播放';
+  });
+  const enClock = $derived.by(() => {
+    if (!snap || !pkg) return 0;
+    if (snap.source === 'en') return snap.t;
+    return segs[k]?.start ?? 0;
+  });
+
+  function loadPrefs(): Prefs {
+    try {
+      return { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') };
+    } catch {
+      return { ...DEFAULT_PREFS };
+    }
+  }
+
+  function clamp(v: number, lo: number, hi: number, dflt: number): number {
+    return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : dflt;
+  }
+
+  function savePrefs() {
+    prefs.N = Math.round(clamp(Number(prefs.N), 0, 9, 2));
+    prefs.M = Math.round(clamp(Number(prefs.M), 0, 9, 1));
+    prefs.x0 = Math.round(clamp(Number(prefs.x0), 0.5, 3.5, 1) * 20) / 20;
+    prefs.xch = Math.round(clamp(Number(prefs.xch), 0.5, 3.5, 1.75) * 20) / 20;
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    driver?.setSettings({ N: prefs.N, M: prefs.M, x0: prefs.x0, xch: prefs.xch });
+  }
+
+  function fmt(sec: number): string {
+    const s = Math.max(0, Math.floor(sec));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const ss = String(s % 60).padStart(2, '0');
+    return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+  }
+
+  // ------------------------------------------------------------ position saving
+
+  interface SavedPos { state: PlayState; t: number; source: Source }
+
+  let lastSavedKey = '';
+
+  function persist(s: DriverSnapshot, force = false) {
+    const now = Date.now();
+    // Save on every phase/segment change and on pause at once; otherwise every 2 s.
+    const key = `${s.state.k}|${s.state.phase}|${s.state.rep}|${s.playing}`;
+    if (key !== lastSavedKey) {
+      lastSavedKey = key;
+      force = true;
+    }
+    if (force || now - lastLocalSave > 2000) {
+      lastLocalSave = now;
+      const saved: SavedPos = { state: s.state, t: s.t, source: s.source };
+      localStorage.setItem(POS_KEY, JSON.stringify(saved));
+    }
+    if (now - lastServerSave > 20000 || (force && !s.playing)) {
+      lastServerSave = now;
+      saveProgress(bookId, {
+        current_position: Math.min(360000, driver?.englishTime() ?? 0),
+        current_segment: s.state.k,
+        playback_speed: prefs.x0,
+      }).catch(() => {});
+    }
+  }
+
+  async function restorePosition(d: HytDriver) {
+    const raw = localStorage.getItem(POS_KEY);
+    if (raw) {
+      try {
+        const p: SavedPos = JSON.parse(raw);
+        await d.restore(p.state, p.t, p.source);
+        return;
+      } catch {
+        /* fall through to the server copy */
+      }
+    }
+    try {
+      const p = await getProgress(bookId);
+      if (p && typeof p.current_position === 'number' && p.current_position > 0) {
+        await d.seekEnglish(p.current_position);
+        return;
+      }
+    } catch {
+      /* no saved progress */
+    }
+    await d.restore({ k: 0, phase: 'normal', rep: 0 }, 0, 'en');
+  }
+
+  // ------------------------------------------------------------ setup
+
+  async function setup() {
+    loadError = '';
+    driver?.destroy();
+    driver = null;
+    try {
+      pkg = await getPackage(bookId, prefs.mode === 'listen');
+    } catch (e) {
+      loadError = e instanceof Error ? e.message : String(e);
+      return;
+    }
+    await svelteTick(); // let the <audio>/<video> for this mode render
+    if (!audioEl || !pkg) return;
+    const urls = { en: mediaUrl(bookId, pkg.files.en), zh: mediaUrl(bookId, pkg.files.zh) };
+    driver = new HytDriver(
+      audioEl,
+      prefs.mode === 'video' ? videoEl : null,
+      pkg.segments,
+      pkg.zh_audio,
+      urls,
+      { N: prefs.N, M: prefs.M, x0: prefs.x0, xch: prefs.xch },
+      (s) => {
+        snap = s;
+        persist(s);
+        updateMediaSession(s);
+      },
+    );
+    await restorePosition(driver);
+    setupMediaSession();
+  }
+
+  async function switchMode(mode: Mode) {
+    if (mode === prefs.mode) return;
+    const wasPlaying = snap?.playing;
+    if (snap) persist(snap, true);
+    prefs.mode = mode;
+    savePrefs();
+    await setup();
+    if (wasPlaying) await driver?.play();
+  }
+
+  // ------------------------------------------------------------ media session (lock screen, car buttons)
+
+  function setupMediaSession() {
+    if (!('mediaSession' in navigator) || !pkg) return;
+    const ms = navigator.mediaSession;
+    ms.metadata = new MediaMetadata({
+      title: pkg.title,
+      artist: pkg.channel || 'HearYoutube',
+      album: 'HearYoutube',
+      artwork: pkg.files.thumb ? [{ src: mediaUrl(bookId, pkg.files.thumb), sizes: '480x360', type: 'image/jpeg' }] : [],
+    });
+    ms.setActionHandler('play', () => driver?.play());
+    ms.setActionHandler('pause', () => driver?.pause());
+    ms.setActionHandler('previoustrack', () => driver?.prev());
+    ms.setActionHandler('nexttrack', () => driver?.next());
+    try {
+      ms.setActionHandler('seekbackward', () => driver?.replay());
+      ms.setActionHandler('seekforward', () => driver?.next());
+    } catch {
+      /* not supported everywhere */
+    }
+  }
+
+  function updateMediaSession(s: DriverSnapshot) {
+    if ('mediaSession' in navigator) navigator.mediaSession.playbackState = s.playing ? 'playing' : 'paused';
+  }
+
+  // ------------------------------------------------------------ keyboard
+
+  function onKey(e: KeyboardEvent) {
+    const tag = (e.target as HTMLElement)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      driver?.toggle();
+    } else if (e.code === 'ArrowLeft') driver?.prev();
+    else if (e.code === 'ArrowRight') driver?.next();
+    else if (e.key === 'r' || e.key === 'R') driver?.replay();
+  }
+
+  $effect(() => {
+    // keep the current transcript line in view
+    if (!showTranscript || !transcriptEl) return;
+    const el = transcriptEl.querySelector(`[data-seg="${k}"]`);
+    el?.scrollIntoView({ block: 'nearest' });
+  });
+
+  onMount(() => {
+    if (!authStore.isLoggedIn) {
+      goto(resolve('/login'));
+      return;
+    }
+    setup();
+    const save = () => snap && persist(snap, true);
+    window.addEventListener('pagehide', save);
+    document.addEventListener('visibilitychange', save);
+    return () => {
+      window.removeEventListener('pagehide', save);
+      document.removeEventListener('visibilitychange', save);
+    };
+  });
+
+  onDestroy(() => {
+    if (snap) persist(snap, true);
+    driver?.destroy();
+    if ('mediaSession' in navigator) {
+      for (const a of ['play', 'pause', 'previoustrack', 'nexttrack', 'seekbackward', 'seekforward'] as const) {
+        try {
+          navigator.mediaSession.setActionHandler(a, null);
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  });
+
+  const POS_LABEL = { verb: 'Verb｜动词', noun: 'Noun｜名词', adj: 'Adjective｜形容词' } as const;
+</script>
+
+<svelte:window onkeydown={onKey} />
+<svelte:head>
+  <title>{pkg?.title ?? 'HearYoutube'}</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+</svelte:head>
+
+<!-- The single audio element carries all sound in every mode. -->
+<audio bind:this={audioEl} preload="auto" class="hidden"></audio>
+
+<div class="max-w-6xl mx-auto px-3 sm:px-4 py-4">
+  <!-- top bar -->
+  <div class="flex flex-wrap items-center gap-2 mb-3">
+    <a href={resolve('/hyt')} class="text-blue-600 hover:underline text-sm whitespace-nowrap">← HearYoutube</a>
+    <h1 class="flex-1 min-w-0 font-semibold text-gray-800 truncate" title={pkg?.title}>{pkg?.title ?? '…'}</h1>
+    <div class="flex rounded-xl overflow-hidden border border-gray-200 text-sm" role="group" aria-label="Mode｜模式">
+      {#each [['video', 'Video｜视频'], ['audio', 'Audio｜音频'], ['listen', 'Listen｜聆听']] as [m, label]}
+        <button
+          class="px-3 py-1.5 {prefs.mode === m ? 'bg-red-500 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}"
+          aria-pressed={prefs.mode === m}
+          onclick={() => switchMode(m as Mode)}>{label}</button
+        >
+      {/each}
+    </div>
+  </div>
+
+  {#if loadError}
+    <div class="p-4 bg-red-50 text-red-700 rounded-xl" role="alert">
+      {loadError} <a class="underline" href={resolve('/hyt')}>← HearYoutube</a>
+    </div>
+  {:else if !pkg}
+    <p class="text-gray-500 p-8 text-center">Loading｜加载中…</p>
+  {:else}
+    <div class="flex flex-col lg:flex-row gap-4">
+      <!-- main column -->
+      <div class="flex-1 min-w-0">
+        {#if prefs.mode === 'video'}
+          <div class="relative bg-black rounded-xl overflow-hidden aspect-video">
+            <!-- svelte-ignore a11y_media_has_caption (captions are shown below from segments.json) -->
+            <video
+              bind:this={videoEl}
+              src={mediaUrl(bookId, pkg.files.video)}
+              poster={pkg.files.thumb ? mediaUrl(bookId, pkg.files.thumb) : undefined}
+              muted
+              playsinline
+              preload="auto"
+              class="w-full h-full"
+              onclick={() => driver?.toggle()}
+            ></video>
+          </div>
+        {:else if prefs.mode === 'audio' && pkg.files.thumb}
+          <img src={mediaUrl(bookId, pkg.files.thumb)} alt="" class="w-full max-h-56 object-cover rounded-xl opacity-90" />
+        {/if}
+
+        {#if prefs.mode !== 'listen'}
+          <!-- subtitle -->
+          <div
+            class="mt-3 min-h-[5.5rem] p-4 rounded-xl bg-gray-900 text-white text-lg leading-relaxed whitespace-pre-line"
+            lang={sub?.lang === 'zh' ? 'zh-CN' : 'en'}
+            aria-live="polite"
+          >
+            {sub?.text ?? ''}
+          </div>
+        {/if}
+
+        <!-- status + transport -->
+        <div class="mt-3 flex items-center justify-between text-sm text-gray-600">
+          <span>Segment｜段 {Math.min(k + 1, segs.length)}/{segs.length}</span>
+          <span
+            class="px-2 py-0.5 rounded-full {snap?.state.phase === 'zh' ? 'bg-orange-100 text-orange-800' : snap?.state.phase === 'en' ? 'bg-blue-100 text-blue-800' : 'bg-gray-100'}"
+            >{phaseLabel}</span
+          >
+          <span>{fmt(enClock)} / {fmt(pkg.duration)}</span>
+        </div>
+        <input
+          type="range"
+          min="0"
+          max={pkg.duration}
+          step="1"
+          value={enClock}
+          onchange={(e) => driver?.seekEnglish(Number((e.target as HTMLInputElement).value))}
+          class="w-full mt-1 accent-red-500"
+          aria-label="Timeline｜进度"
+        />
+        <div class="flex items-center justify-center gap-3 mt-2 {prefs.mode === 'listen' ? 'py-6' : ''}">
+          <button class="ctl" onclick={() => driver?.prev()} aria-label="Previous segment｜上一段">⏮</button>
+          <button class="ctl" onclick={() => driver?.replay()} aria-label="Replay segment｜重听本段">↺</button>
+          <button
+            class="ctl play"
+            onclick={() => driver?.toggle()}
+            aria-label={snap?.playing ? 'Pause｜暂停' : 'Play｜播放'}>{snap?.playing ? '⏸' : '▶'}</button
+          >
+          <button class="ctl" onclick={() => driver?.next()} aria-label="Next segment｜下一段">⏭</button>
+          <button class="ctl" onclick={() => (showSettings = !showSettings)} aria-label="Settings｜设置" aria-expanded={showSettings}
+            >⚙</button
+          >
+        </div>
+
+        {#if showSettings || prefs.mode === 'listen'}
+          <!-- settings -->
+          <div class="mt-4 p-4 bg-white rounded-xl border border-gray-100 shadow-sm grid sm:grid-cols-2 gap-4 text-sm">
+            <label class="flex items-center justify-between gap-2">
+              <span>English repeats N｜英文遍数</span>
+              <input type="number" min="0" max="9" bind:value={prefs.N} onchange={savePrefs} class="w-16 border rounded px-2 py-1" />
+            </label>
+            <label class="flex items-center justify-between gap-2">
+              <span>Chinese repeats M｜中文遍数</span>
+              <input type="number" min="0" max="9" bind:value={prefs.M} onchange={savePrefs} class="w-16 border rounded px-2 py-1" />
+            </label>
+            <label class="block">
+              <span>Overall speed X0｜整体倍速 <b>{prefs.x0.toFixed(2)}×</b></span>
+              <input type="range" min="0.5" max="3.5" step="0.05" bind:value={prefs.x0} oninput={savePrefs} class="w-full accent-blue-500" />
+            </label>
+            <label class="block">
+              <span>Chinese speed Xch｜中文倍速 <b>{prefs.xch.toFixed(2)}×</b></span>
+              <input type="range" min="0.5" max="3.5" step="0.05" bind:value={prefs.xch} oninput={savePrefs} class="w-full accent-orange-500" />
+            </label>
+            {#if prefs.mode !== 'listen'}
+              <label class="flex items-center gap-2 sm:col-span-2">
+                <input type="checkbox" bind:checked={prefs.zhSubs} onchange={savePrefs} />
+                <span>Chinese subtitles while Chinese audio plays｜中文语音时显示中文字幕（否则显示英文字幕）</span>
+              </label>
+            {/if}
+            <p class="sm:col-span-2 text-xs text-gray-500">
+              Chinese audio｜中文语音：{pkg.zh_audio === 'dub' ? 'YouTube dub｜YouTube 中文配音' : 'Generated TTS｜合成语音'} ·
+              Keys｜快捷键：Space ▶/⏸ · ← → segment · R replay
+            </p>
+          </div>
+        {/if}
+
+        {#if prefs.mode !== 'listen'}
+          <button class="mt-4 text-sm text-blue-600 hover:underline" onclick={() => (showTranscript = !showTranscript)}>
+            {showTranscript ? '▾' : '▸'} Transcript｜全文 ({segs.length})
+          </button>
+          {#if showTranscript}
+            <ol bind:this={transcriptEl} class="mt-2 max-h-96 overflow-y-auto bg-white rounded-xl border border-gray-100 divide-y">
+              {#each segs as s (s.i)}
+                <li data-seg={s.i}>
+                  <button
+                    class="w-full text-left p-3 hover:bg-gray-50 {s.i === k ? 'bg-yellow-50' : ''}"
+                    onclick={() => driver?.jump(s.i)}
+                  >
+                    <span class="text-xs text-gray-400 mr-2">{fmt(s.start)}</span>
+                    <span class="text-gray-800">{s.en}</span>
+                    <span class="block text-gray-500 text-sm mt-1">{s.zh}</span>
+                  </button>
+                </li>
+              {/each}
+            </ol>
+          {/if}
+        {/if}
+      </div>
+
+      {#if prefs.mode !== 'listen'}
+        <!-- key words: segment k = the one playing now, or the next one once the previous ended -->
+        <aside class="lg:w-72 shrink-0" aria-label="Key words｜关键词">
+          <div class="bg-white rounded-xl border border-gray-100 shadow-sm p-4 lg:sticky lg:top-4">
+            <h2 class="text-sm font-semibold text-gray-500 mb-3">Key words｜关键词 · #{k + 1}</h2>
+            {#if current?.kw?.length}
+              <ul class="space-y-3">
+                {#each current.kw as w (w.pos)}
+                  <li>
+                    <span class="text-xs text-gray-400">{POS_LABEL[w.pos]}</span>
+                    <p class="text-xl font-semibold text-gray-900">{w.lemma}</p>
+                    {#if w.word.toLowerCase() !== w.lemma}
+                      <p class="text-xs text-gray-500">as spoken｜原文: {w.word}</p>
+                    {/if}
+                    <p class="text-gray-700">{w.zh}</p>
+                  </li>
+                {/each}
+              </ul>
+            {:else}
+              <p class="text-gray-400 text-sm">—</p>
+            {/if}
+          </div>
+        </aside>
+      {/if}
+    </div>
+  {/if}
+</div>
+
+<style>
+  .ctl {
+    width: 3rem;
+    height: 3rem;
+    border-radius: 9999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.25rem;
+    background: white;
+    border: 1px solid rgb(229 231 235);
+  }
+  .ctl.play {
+    width: 4rem;
+    height: 4rem;
+    font-size: 1.75rem;
+    background: rgb(239 68 68);
+    border-color: rgb(239 68 68);
+    color: white;
+  }
+  .ctl.play:hover {
+    background: rgb(220 38 38);
+  }
+  .ctl:focus-visible {
+    outline: 3px solid rgb(248 113 113);
+    outline-offset: 2px;
+  }
+</style>
