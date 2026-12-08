@@ -86,6 +86,9 @@ def build_package(
         progress("translating", f"Translating {len(missing)} chunks ({translator.name})｜翻译 {len(missing)} 段")
         for i, zh in zip(missing, translator.translate_batch([en_texts[i] for i in missing])):
             zh_texts[i] = zh
+    # Never ship a lesson with holes: fail (retryable; the translation cache keeps finished chunks).
+    if blank := [i for i, (en, zh) in enumerate(zip(en_texts, zh_texts)) if en.strip() and not zh.strip()]:
+        raise RuntimeError(f"{len(blank)} chunks still untranslated (first: #{blank[0]})｜{len(blank)} 段未翻译")
 
     need = sorted({k.lemma for i, ks in enumerate(kws) for k in ks
                    if not (lesson[i] and lesson[i]["kw"].get(k.word.lower()))})

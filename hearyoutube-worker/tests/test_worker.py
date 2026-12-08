@@ -312,3 +312,84 @@ def test_a_broken_dict_endpoint_falls_back_to_gtx(monkeypatch):
     gtx = GoogleGtxTranslator(pause=0)
     gtx.client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=[[["你好", "hello"]]])))
     assert FallbackTranslator([broken, gtx]).translate_batch(["hello"]) == ["你好"]
+
+
+# --- 2026-12-09: Google answered one batch with "" for every line (HTTP 200, right length). ---
+
+def test_google_dict_retries_a_batch_answered_with_empty_strings(monkeypatch):
+    import httpx
+    from urllib.parse import parse_qsl
+    from hyt_worker import translate
+    monkeypatch.setattr(translate.time, "sleep", lambda s: None)
+    calls = []
+
+    def handler(request):
+        qs = [v for k, v in parse_qsl(request.content.decode()) if k == "q"]
+        calls.append(1)
+        return httpx.Response(200, json=["" for _ in qs] if len(calls) == 1 else ["译" + q for q in qs])
+
+    assert _dict_translator(handler).translate_batch(["a", "b"]) == ["译a", "译b"]
+    assert len(calls) == 2
+
+
+def test_google_dict_that_keeps_answering_empty_fails_so_the_chain_moves_on(monkeypatch):
+    import httpx
+    from hyt_worker import translate
+    from hyt_worker.translate import FallbackTranslator
+    monkeypatch.setattr(translate.time, "sleep", lambda s: None)
+    empty = _dict_translator(lambda r: httpx.Response(200, json=[""]))
+    assert FallbackTranslator([empty, _Upper()]).translate_batch(["a"]) == ["A"]
+
+
+def test_fallback_does_not_accept_empty_answers_from_any_backend():
+    from hyt_worker.translate import FallbackTranslator
+
+    class Blank:
+        name = provider = "blank"
+
+        def translate_batch(self, texts):
+            return ["" for _ in texts]
+
+    assert FallbackTranslator([Blank(), _Upper()]).translate_batch(["a", ""]) == ["A", ""]
+
+
+def test_cached_translator_never_stores_an_empty_translation(tmp_path):
+    from hyt_worker.translate import CachedTranslator
+    answers = iter([["", "B"], ["A"]])
+
+    class Flaky:
+        name = "flaky"
+
+        def translate_batch(self, texts):
+            return next(answers)
+
+    c = CachedTranslator(Flaky(), tmp_path / "t.json")
+    assert c.translate_batch(["a", "b"]) == ["", "B"]
+    assert c.translate_batch(["a", "b"]) == ["A", "B"]  # only "a" is asked again
+
+
+def test_build_package_refuses_to_finish_with_untranslated_chunks(tmp_path, monkeypatch):
+    import os
+    import pytest
+    from hyt_worker import pipeline
+    from hyt_worker.download import Downloaded
+
+    nltk_dir = Path(os.environ.get("HYT_NLTK_DIR", Path(__file__).parent.parent / "nltk_data"))
+    if not (nltk_dir / "taggers").exists():
+        pytest.skip("NLTK data not downloaded (set HYT_NLTK_DIR)")
+    work = tmp_path / "w"
+    work.mkdir()
+    events = [{"tStartMs": i * 30000, "dDurationMs": 4000, "segs": [{"utf8": s}]}
+              for i, s in enumerate(["Hello there my friend.", "Markets collapsed overnight."])]
+    (work / "en.json3").write_text(json.dumps({"events": events}))
+    monkeypatch.setattr(pipeline, "download_all", lambda *a, **k: Downloaded(
+        "vid", "T", "C", 65.0, has_zh_audio=True, en_caption_kind="manual", has_zh_captions=False))
+
+    class HalfBlank:  # chunk text gets "", keyword lemmas get a meaning
+        name = "half"
+
+        def translate_batch(self, texts):
+            return ["" if " " in t else t.upper() for t in texts]
+
+    with pytest.raises(RuntimeError, match="untranslated"):
+        pipeline.build_package("u", work, HalfBlank(), nltk_dir)

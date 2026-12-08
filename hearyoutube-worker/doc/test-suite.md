@@ -34,3 +34,4 @@ Run｜运行：`uv sync && .venv/bin/python -m pytest -q`（`tests/test_worker.p
 | A-02 | 上传中断 | 第 N 块失败 | 下次从服务器已有字节续传 | `api.py::upload` 409 分支 | not automated |
 | A-03 | 两个 cron 重叠 | 上一轮未结束 | 第二轮立即退出 | `main.py::cmd_run` flock | not automated |
 | A-04 | 视频无中文配音 | — | 生成 zh_tts.mp3 与每段 `tts` 区间（CBR，区间终点 = 文件时长） | `tts.py::synthesize` | manual（2026-12-08：3 段，7.44 s = ffprobe） |
+| A-05 | 谷歌静默返回空译文 | HTTP 200、条数对，但整批是 "" | 同一接口重试（20 s、40 s），仍空则换下一个接口；空译文不进缓存；有段落仍未翻译时任务失败、稍后重试，绝不交出带空洞的包 | `translate.py::_blanks`、`FallbackTranslator`、`CachedTranslator`、`pipeline.py::build_package` | `tests/test_worker.py` 5 个 `empty` 测试（2026-12-09 生产事故复现） |

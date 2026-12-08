@@ -44,6 +44,19 @@ def _batches(texts: list[str], limit: int = MAX_BATCH_CHARS) -> list[list[int]]:
     return out
 
 
+def _blanks(texts: list[str], out: list[str]) -> list[int]:
+    """Positions where real source text came back as an empty translation.
+
+    Google sometimes answers a whole batch with "" (HTTP 200, right length) instead of a 429: a
+    quiet soft limit, seen on 2026-12-09 for 19 consecutive chunks. Such an answer is a failure.
+    """
+    return [i for i, (t, z) in enumerate(zip(texts, out)) if t.strip() and not (z or "").strip()]
+
+
+class EmptyAnswer(ValueError):
+    """The service answered, but with empty translations for real text."""
+
+
 class RateLimited(RuntimeError):
     """The service said "too many requests" (HTTP 429). Stop asking; the job waits hours, not seconds."""
 
@@ -82,13 +95,16 @@ class GoogleDictTranslator:
                 out = [x[0] if isinstance(x, list) else x for x in data]
                 if len(out) != len(texts) or not all(isinstance(x, str) for x in out):
                     raise ValueError(f"expected {len(texts)} strings, got {str(data)[:80]}")
+                if blank := _blanks(texts, out):
+                    raise EmptyAnswer(f"{len(blank)} of {len(texts)} lines came back empty")
                 return out
             except RateLimited:
                 raise
             except (httpx.HTTPError, ValueError, IndexError, TypeError) as e:
                 if attempt == 2:
                     raise RuntimeError(f"google-dict: {e}") from e
-                wait = 2 ** (attempt + 2)
+                # An empty answer is a soft limit: give Google longer to cool down.
+                wait = 20 * (attempt + 1) if isinstance(e, EmptyAnswer) else 2 ** (attempt + 2)
                 log.warning("google-dict failed (%s), retry in %ss", e, wait)
                 time.sleep(wait)
         raise AssertionError("unreachable")
@@ -207,8 +223,11 @@ class FallbackTranslator:
                 continue
             try:
                 out = t.translate_batch(texts)
-                if len(out) == len(texts):
-                    return out
+                if len(out) != len(texts):
+                    raise ValueError(f"{len(out)} answers for {len(texts)} lines")
+                if blank := _blanks(texts, out):
+                    raise EmptyAnswer(f"{len(blank)} of {len(texts)} lines came back empty")
+                return out
             except Exception as e:  # noqa: BLE001 - any backend failure means "try the next one"
                 log.warning("translator %s failed: %s", t.name, e)
                 last = e
@@ -241,11 +260,13 @@ class CachedTranslator:
         missing = list(dict.fromkeys(t for t in texts if t not in self.cache))
         for k in range(0, len(missing), self.STEP):
             part = missing[k:k + self.STEP]
-            self.cache.update(zip(part, self.inner.translate_batch(part)))
+            # Never remember an empty answer: a retry must ask for it again.
+            self.cache.update((t, z) for t, z in zip(part, self.inner.translate_batch(part))
+                              if z.strip() or not t.strip())
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(self.cache, ensure_ascii=False))
             tmp.replace(self.path)
-        return [self.cache[t] for t in texts]
+        return [self.cache.get(t, "") for t in texts]
 
 
 DEFAULT_SPEC = "google-dict,google-gtx"
