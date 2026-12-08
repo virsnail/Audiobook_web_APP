@@ -151,3 +151,34 @@ def test_app_dir_is_the_folder_holding_the_venv_when_installed(tmp_path, monkeyp
     assert main._app_dir() == tmp_path.resolve()
     monkeypatch.setenv("HYT_HOME", "/elsewhere")
     assert main._app_dir() == Path("/elsewhere")
+
+
+def test_cached_translator_keeps_finished_batches_across_a_failure(tmp_path):
+    from hyt_worker.translate import CachedTranslator
+
+    class FailsSecondCall:
+        name = "flaky"
+        calls = 0
+
+        def translate_batch(self, texts):
+            FailsSecondCall.calls += 1
+            if FailsSecondCall.calls == 2:
+                raise RuntimeError("429")
+            return [t.upper() for t in texts]
+
+    path = tmp_path / "translations.json"
+    texts = [f"t{i}" for i in range(60)]  # two steps of 40 + 20
+    t = CachedTranslator(FailsSecondCall(), path)
+    try:
+        t.translate_batch(texts)
+    except RuntimeError:
+        pass
+    assert len(json.loads(path.read_text())) == 40  # first step saved
+    again = CachedTranslator(_Upper(), path)  # the retry only needs the missing 20
+    assert again.translate_batch(texts) == [x.upper() for x in texts]
+
+
+def test_translator_spec_parsing():
+    from hyt_worker.translate import make_translator
+    assert make_translator("google-gtx,translators:bing,translators").name == \
+        "google-gtx+translators-bing+translators-google"

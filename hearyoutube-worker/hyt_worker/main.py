@@ -23,7 +23,7 @@ from pathlib import Path
 from .api import ApiClient
 from .download import DownloadError
 from .pipeline import build_package, upload_files
-from .translate import make_translator
+from .translate import CachedTranslator, make_translator
 
 def _app_dir() -> Path:
     """The project folder (holds .env, work/, logs/, nltk_data/).
@@ -86,7 +86,7 @@ def _settings() -> dict:
         "work": work,
         "nltk": Path(os.environ.get("HYT_NLTK_DIR", ROOT / "nltk_data")),
         "max_height": int(os.environ.get("HYT_MAX_HEIGHT", "480")),
-        "translators": os.environ.get("HYT_TRANSLATORS", "google-gtx,translators"),
+        "translators": os.environ.get("HYT_TRANSLATORS", "google-gtx,translators:bing,translators:alibaba"),
         "js": js_runtimes_from_env(),
     }
 
@@ -103,7 +103,7 @@ def process_job(api: ApiClient, job: dict, cfg: dict) -> None:
 
     try:
         package = build_package(
-            job["url"], work, make_translator(cfg["translators"]), cfg["nltk"],
+            job["url"], work, _translator(cfg, work), cfg["nltk"],
             max_height=int(job.get("max_height") or cfg["max_height"]),
             js_runtimes=cfg["js"], progress=progress,
         )
@@ -163,9 +163,14 @@ def cmd_run() -> int:
     return 0
 
 
+def _translator(cfg: dict, work: Path) -> CachedTranslator:
+    work.mkdir(parents=True, exist_ok=True)
+    return CachedTranslator(make_translator(cfg["translators"]), work / "translations.json")
+
+
 def cmd_local(url: str, out: str) -> int:
     cfg = _settings()
-    pkg = build_package(url, Path(out), make_translator(cfg["translators"]), cfg["nltk"],
+    pkg = build_package(url, Path(out), _translator(cfg, Path(out)), cfg["nltk"],
                         max_height=cfg["max_height"], js_runtimes=cfg["js"],
                         progress=lambda s, m: logging.info("[%s] %s", s, m))
     logging.info("built %d segments, zh audio: %s", len(pkg["segments"]), pkg["zh_audio"])

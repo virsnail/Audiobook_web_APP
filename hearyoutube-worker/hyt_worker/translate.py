@@ -8,6 +8,8 @@ output per input. To add a free LLM API later, write one class and register it i
 from __future__ import annotations
 
 import logging
+import json
+from pathlib import Path
 import time
 from typing import Protocol
 
@@ -86,19 +88,28 @@ class GoogleGtxTranslator:
 
 
 class TranslatorsLibTranslator:
-    """Fallback through the `translators` package (Google engine)."""
+    """Fallback through the `translators` package; `engine` picks the service (google, bing, alibaba…).
 
-    name = "translators-google"
+    Bing and Alibaba do not share Google's rate limit, so they keep a job going when the home IP
+    gets HTTP 429 from Google.
+    """
+
+    TARGET = {"google": "zh-CN", "bing": "zh-Hans"}
 
     def __init__(self, engine: str = "google") -> None:
         self.engine = engine
+        self.name = f"translators-{engine}"
 
     def translate_batch(self, texts: list[str]) -> list[str]:
         import translators as ts  # imported lazily: it probes the network on import
 
         out = []
         for t in texts:
-            out.append(ts.translate_text(t, translator=self.engine, from_language="en", to_language="zh-CN"))
+            zh = ts.translate_text(t, translator=self.engine, from_language="en",
+                                   to_language=self.TARGET.get(self.engine, "zh"))
+            if not isinstance(zh, str) or not zh.strip():
+                raise RuntimeError(f"{self.name}: empty answer")
+            out.append(zh)
             time.sleep(0.5)
         return out
 
@@ -125,7 +136,42 @@ class FallbackTranslator:
         raise RuntimeError(f"all translators failed: {last}")
 
 
-def make_translator(spec: str = "google-gtx,translators") -> Translator:
-    registry = {"google-gtx": GoogleGtxTranslator, "translators": TranslatorsLibTranslator}
-    chain = [registry[name.strip()]() for name in spec.split(",") if name.strip()]
+class CachedTranslator:
+    """Remembers every finished translation in a JSON file and saves after each small batch.
+
+    A job that fails half way (rate limit, network) keeps what it has; the retry translates only
+    what is missing. The file lives in the job's work folder, which is kept until the job succeeds.
+    """
+
+    STEP = 40
+
+    def __init__(self, inner: Translator, path: Path) -> None:
+        self.inner, self.path = inner, path
+        self.name = inner.name
+        try:
+            self.cache: dict[str, str] = json.loads(path.read_text()) if path.exists() else {}
+        except ValueError:
+            self.cache = {}
+
+    def translate_batch(self, texts: list[str]) -> list[str]:
+        missing = list(dict.fromkeys(t for t in texts if t not in self.cache))
+        for k in range(0, len(missing), self.STEP):
+            part = missing[k:k + self.STEP]
+            self.cache.update(zip(part, self.inner.translate_batch(part)))
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.cache, ensure_ascii=False))
+            tmp.replace(self.path)
+        return [self.cache[t] for t in texts]
+
+
+def make_translator(spec: str = "google-gtx,translators:bing,translators:alibaba") -> Translator:
+    """`spec` is a comma list: `google-gtx`, or `translators[:engine]` (engine defaults to google)."""
+    chain: list[Translator] = []
+    for name in (n.strip() for n in spec.split(",")):
+        if name == "google-gtx":
+            chain.append(GoogleGtxTranslator())
+        elif name.startswith("translators"):
+            chain.append(TranslatorsLibTranslator(name.partition(":")[2] or "google"))
+        elif name:
+            raise ValueError(f"unknown translator {name!r}")
     return FallbackTranslator(chain)
