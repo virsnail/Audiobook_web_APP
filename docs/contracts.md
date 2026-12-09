@@ -75,3 +75,12 @@ Changing a contract needs a proposal first (root `CLAUDE.md`).｜组件之间的
 ## K-05 · C4 compose → C1 backend: settings｜配置
 `HYT_WORKER_TOKEN`（空 = worker API 关闭）、`HYT_STORAGE_CAP_GB`（默认 15）、`HYT_MIN_DISK_FREE_GB`（默认 20）、`ALERT_EMAIL`（告警收件人，空 = `ADMIN_EMAIL`；2026-12-09 起）
 由 `docker-compose.yml` 从 `.env` 传入 backend；backend 读 `app/config.py::Settings`。
+
+## K-06 · C1 backend → C2 frontend: personal vocabulary API｜词汇表 API（2026-12-09）
+Login required; every row belongs to the caller (nobody sees or changes anyone else's words).｜需登录；每行只属于调用者本人。
+| Call | Body / result |
+|---|---|
+| `GET /vocab` | `{items: [{lemma, pos, zh, cefr, status, book_id, book_title, example, created_at, updated_at}], counts: {known: n}}`, newest first |
+| `PUT /vocab/{lemma}` | body `{pos?, zh?, cefr?, status = "known", book_id?, example?}` → the stored item. Idempotent upsert per (user, lemma). `lemma` is lower-cased, `’` → `'`; allowed: letters, space, `-`, `'`, 1–80 chars, else 400. `status` only `known` (= 初步掌握), else 400. `book_id` is kept only if the caller may open that book, else silently `null` |
+| `DELETE /vocab/{lemma}` | 204, also when the word was not in the list |
+Producer: `backend/app/routers/vocab.py` (table `vocab_entries`, migration `f6a7b8c9d0e1`). Consumers: `frontend/src/lib/vocab/api.ts` (player "I know it", `/vocab` page). Test: `backend/tests/e2e_vocab.py`.

@@ -17,6 +17,8 @@
 |---|---|---|
 | Engine｜引擎 | `src/lib/hyt/engine.ts` | 纯函数状态机：`tick / jumpTo / seekTo / subtitleFor / videoTimeFor / secondsToBoundary`；无 DOM，可单测 |
 | Driver｜驱动 | `src/lib/hyt/driver.ts::HytDriver` | 🆕 2026-12-09：两个 `<audio>`（每个音轨一个）。空闲的那个暂停在该音轨下一次要用的位置并提前缓冲，en↔zh 切换 = 暂停一个、播放另一个（不重新下载、不重启解码器）。**iOS 锁屏/后台**仍只用用户点过的第一个元素切 src（iOS 只允许它在后台出声）。apply 串行执行。静音 `<video>`：中文阶段按英文倍速 x0 在段内循环（不再跟中文 1.75× 跑）；切换中（busy）不跟随、上一次 seek 未完成不再 seek、音频缓冲时画面暂停；边界用精确定时器 + `timeupdate`；busy 时不报告快照 |
+| Key words｜关键词 | `src/lib/hyt/keywords.ts` | 🆕 去掉已会的词后，按距离从邻近段（±6）补足到 6 个；全文显示本段词 |
+| Vocabulary｜词汇表 | `src/lib/vocab/api.ts`、`src/routes/vocab/+page.svelte` | 🆕 K-06 客户端；`/vocab` 页面；书架“词汇表”按钮 |
 | API | `src/lib/hyt/api.ts` | K-03；打开播放器时取一次媒体票据，`mediaUrl()` 用票据（`?t=`），不把登录 JWT 放进 URL |
 | Pages | `src/routes/hyt/+page.svelte`、`src/routes/hyt/[bookId]/+page.svelte` | 提交与任务列表（处理中每 5 s 刷新）；播放器（三种模式、设置、Media Session、快捷键；宽屏画面铺满左侧，右列 = 全文 + 关键词（最多 6 个），手机单列；返回直达书架） |
 

@@ -8,12 +8,20 @@
   import { getMediaTicket, getPackage, mediaUrl, type HytPackage } from '#lib/hyt/api.ts';
   import { HytDriver, type DriverSnapshot } from '#lib/hyt/driver.ts';
   import { subtitleFor, type PlayState, type Settings, type Source } from '#lib/hyt/engine.ts';
+  import { keywordsFor, ownKeywords, type ShownKeyword } from '#lib/hyt/keywords.ts';
+  import { listVocab, putVocab, deleteVocab } from '#lib/vocab/api.ts';
+  import { SvelteSet } from 'svelte/reactivity';
 
   type Mode = 'video' | 'audio' | 'listen';
-  interface Prefs extends Settings { zhSubs: boolean; mode: Mode }
+  // Key words under each transcript line: hidden, English only, + Chinese, + Chinese and level.
+  type TranscriptKw = 'off' | 'en' | 'en_zh' | 'full';
+  const TKW_OPTIONS: [TranscriptKw, string][] = [
+    ['off', 'Hidden｜隐藏'], ['en', 'English｜英文'], ['en_zh', 'English + 中文'], ['full', 'English + 中文 + level｜等级'],
+  ];
+  interface Prefs extends Settings { zhSubs: boolean; mode: Mode; tkw: TranscriptKw }
 
   const PREFS_KEY = 'hyt_prefs_v1';
-  const DEFAULT_PREFS: Prefs = { N: 2, M: 1, x0: 1.0, xch: 1.75, zhSubs: false, mode: 'video' };
+  const DEFAULT_PREFS: Prefs = { N: 2, M: 1, x0: 1.0, xch: 1.75, zhSubs: false, mode: 'video', tkw: 'en_zh' };
   const bookId = page.params.bookId as string;
   const POS_KEY = `hyt_pos_${bookId}`;
 
@@ -37,6 +45,12 @@
   const segs = $derived(pkg?.segments ?? []);
   const k = $derived(snap ? Math.min(snap.state.k, segs.length - 1) : 0);
   const current = $derived(segs[k]);
+  // Words the user marked "I know it" (their vocabulary, status known = 初步掌握): never shown as key words.
+  const known = new SvelteSet<string>();
+  let vocabNote = $state(''); // vocabulary could not be loaded: key words still work, marking does not
+  let toast = $state<{ text: string; undo?: () => void } | null>(null);
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  const shown = $derived(keywordsFor(segs, k, known));
   const sub = $derived(snap && prefs.mode !== 'listen' ? subtitleFor(snap.state, snap.t, segs, prefs.zhSubs) : null);
   const phaseLabel = $derived.by(() => {
     if (!snap) return '';
@@ -69,6 +83,7 @@
     prefs.M = Math.round(clamp(Number(prefs.M), 0, 10, 1));
     prefs.x0 = Math.round(clamp(Number(prefs.x0), 0.5, 3.5, 1) * 20) / 20;
     prefs.xch = Math.round(clamp(Number(prefs.xch), 0.5, 3.5, 1.75) * 20) / 20;
+    if (!TKW_OPTIONS.some(([v]) => v === prefs.tkw)) prefs.tkw = 'en_zh';
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
     driver?.setSettings({ N: prefs.N, M: prefs.M, x0: prefs.x0, xch: prefs.xch });
   }
@@ -134,6 +149,49 @@
   }
 
   // ------------------------------------------------------------ setup
+
+  async function loadKnown() {
+    try {
+      const { items } = await listVocab();
+      for (const it of items) if (it.status === 'known') known.add(it.lemma.toLowerCase());
+      vocabNote = '';
+    } catch {
+      vocabNote = 'Vocabulary not loaded: "I know it" is unavailable｜词汇表未加载，暂时不能标记';
+    }
+  }
+
+  function showToast(text: string, undo?: () => void) {
+    clearTimeout(toastTimer);
+    toast = { text, undo };
+    toastTimer = setTimeout(() => (toast = null), 6000);
+  }
+
+  /** "I know it": the word goes into the vocabulary as 初步掌握 and stops being shown. */
+  async function markKnown(w: ShownKeyword) {
+    const lemma = w.lemma.toLowerCase();
+    known.add(lemma);
+    try {
+      await putVocab(lemma, {
+        pos: w.pos, zh: w.zh, cefr: w.cefr ?? null,
+        book_id: /^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(bookId) ? bookId : null,
+        example: segs[w.home]?.en?.slice(0, 600) ?? null,
+      });
+      showToast(`“${w.lemma}” → Vocabulary · Initially mastered｜已加入词汇表 · 初步掌握`, () => unmark(lemma));
+    } catch (e) {
+      known.delete(lemma);
+      showToast(`Not saved｜未保存：${e instanceof Error ? e.message : e}`);
+    }
+  }
+
+  async function unmark(lemma: string) {
+    toast = null;
+    try {
+      await deleteVocab(lemma);
+      known.delete(lemma);
+    } catch (e) {
+      showToast(`Undo failed｜撤销失败：${e instanceof Error ? e.message : e}`);
+    }
+  }
 
   async function setup() {
     loadError = '';
@@ -230,6 +288,7 @@
       return;
     }
     setup();
+    loadKnown();
     const save = () => snap && persist(snap, true);
     window.addEventListener('pagehide', save);
     document.addEventListener('visibilitychange', save);
@@ -444,13 +503,25 @@
       {#if prefs.mode !== 'listen'}
         <aside class="min-w-0 flex flex-col gap-4 lg:sticky lg:top-4" aria-label="Transcript and key words｜全文与关键词">
           <section class="bg-white rounded-xl border border-gray-100 shadow-sm">
-            <button
-              class="w-full text-left px-4 py-3 text-sm font-semibold text-blue-600 hover:underline"
-              onclick={() => showTranscript = !showTranscript}
-              aria-expanded={showTranscript}
-            >
-              {showTranscript ? '▾' : '▸'} Transcript｜全文 ({segs.length})
-            </button>
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 py-2">
+              <button
+                class="flex-1 text-left py-1 text-sm font-semibold text-blue-600 hover:underline whitespace-nowrap"
+                onclick={() => showTranscript = !showTranscript}
+                aria-expanded={showTranscript}
+              >
+                {showTranscript ? '▾' : '▸'} Transcript｜全文 ({segs.length})
+              </button>
+              {#if showTranscript}
+                <label class="text-xs text-gray-500 flex items-center gap-1 min-w-0">
+                  <span class="whitespace-nowrap">Key words｜关键词</span>
+                  <select bind:value={prefs.tkw} onchange={savePrefs} class="border rounded px-1 py-0.5 text-xs max-w-[11rem] min-w-0" aria-label="Key words in the transcript｜全文中的关键词">
+                    {#each TKW_OPTIONS as [v, label] (v)}
+                      <option value={v}>{label}</option>
+                    {/each}
+                  </select>
+                </label>
+              {/if}
+            </div>
             {#if showTranscript}
               <ol bind:this={transcriptEl} class="max-h-[45vh] overflow-y-auto border-t border-gray-100 divide-y">
                 {#each segs as s (s.i)}
@@ -462,6 +533,18 @@
                       <span class="text-xs text-gray-400 mr-2">{fmt(s.start)}</span>
                       <span class="text-gray-800 text-sm">{s.en}</span>
                       <span class="block text-gray-500 text-xs mt-1">{s.zh}</span>
+                      {#if prefs.tkw !== 'off'}
+                        {@const words = ownKeywords(s, known)}
+                        {#if words.length}
+                          <span class="flex flex-wrap gap-1 mt-1.5">
+                            {#each words as w (w.lemma)}
+                              <span class="text-xs px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800">
+                                {w.lemma}{#if prefs.tkw !== 'en'}<span class="ml-1 text-indigo-500">{w.zh}</span>{/if}{#if prefs.tkw === 'full' && w.cefr}<span class="ml-1 text-indigo-400">{w.cefr}</span>{/if}
+                              </span>
+                            {/each}
+                          </span>
+                        {/if}
+                      {/if}
                     </button>
                   </li>
                 {/each}
@@ -472,21 +555,36 @@
           <!-- key words: segment k = the one playing now, or the next one once the previous ended -->
           <section class="bg-white rounded-xl border border-gray-100 shadow-sm p-4" aria-label="Key words｜关键词">
             <h2 class="text-sm font-semibold text-gray-500 mb-3">Key words｜关键词 · #{k + 1}</h2>
-            {#if current?.kw?.length}
+            {#if vocabNote}<p class="text-xs text-amber-700 mb-2">{vocabNote}</p>{/if}
+            {#if shown.length}
               <ul class="grid grid-cols-2 gap-x-4 gap-y-3">
-                {#each current.kw as w, wi (w.lemma + wi)}
-                  <li class="min-w-0 {w.near ? 'opacity-60' : ''}">
+                {#each shown as w (w.lemma)}
+                  <li class="min-w-0 {w.near ? 'opacity-60 hover:opacity-100' : ''}">
                     <span class="text-xs text-gray-400">{POS_LABEL[w.pos] ?? w.pos}{#if w.cefr} · {w.cefr}{/if}{#if w.near} · nearby｜邻近{/if}</span>
                     <p class="text-lg font-semibold text-gray-900 break-words">{w.lemma}</p>
                     {#if w.word.toLowerCase() !== w.lemma}
                       <p class="text-xs text-gray-500 break-words">as spoken｜原文: {w.word}</p>
                     {/if}
                     <p class="text-gray-700 text-sm break-words">{w.zh}</p>
+                    {#if !vocabNote}
+                      <button
+                        class="mt-1 text-xs px-2 py-0.5 rounded-full border border-green-300 text-green-700 hover:bg-green-50"
+                        onclick={() => markKnown(w)}
+                        title="Hide this word from now on and add it to your vocabulary｜以后不再显示，加入词汇表「初步掌握」"
+                        aria-label={`I know “${w.lemma}”｜我会了`}
+                      >✓ I know it｜我会了</button>
+                    {/if}
                   </li>
                 {/each}
               </ul>
             {:else}
               <p class="text-gray-400 text-sm">—</p>
+            {/if}
+            {#if toast}
+              <div class="mt-3 flex items-center gap-2 text-xs bg-gray-900 text-white rounded-lg px-3 py-2" role="status">
+                <span class="flex-1">{toast.text}</span>
+                {#if toast.undo}<button class="underline" onclick={toast.undo}>Undo｜撤销</button>{/if}
+              </div>
             {/if}
           </section>
         </aside>

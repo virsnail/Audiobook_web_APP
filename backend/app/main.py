@@ -16,6 +16,7 @@ from app.models.user import User, InvitationCode
 from app.models.activity import UserActivityLog
 from app.routers import auth_router, books_router, activity_router as activity_router_module, tags_router
 from app.routers.hyt import router as hyt_router, worker_router as hyt_worker_router
+from app.routers.vocab import router as vocab_router
 from app.utils.security import get_password_hash
 
 # 速率限制器（基于客户端 IP）
@@ -104,6 +105,7 @@ app.include_router(activity_router_module, prefix="/activity", tags=["活动"])
 app.include_router(tags_router, prefix="/tags", tags=["标签"])
 app.include_router(hyt_worker_router, prefix="/hyt/worker", tags=["HearYoutube worker"])
 app.include_router(hyt_router, prefix="/hyt", tags=["HearYoutube"])
+app.include_router(vocab_router, prefix="/vocab", tags=["Vocabulary｜词汇表"])
 
 
 @app.get("/health")

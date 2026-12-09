@@ -3,6 +3,7 @@
 ## Bugs
 | ID | Bug | Severity | Notes |
 |---|---|---|---|
+| B-🆕 2026-12-09 | 给不存在的书保存/读取进度返回 500，应为 404（`/books/{id}/progress`；本地栈联调时发现，旧问题） | 低 | 只影响错误的书 ID |
 | B-01 | 旧书的 `/media/books/<storage>/…` 无需登录即可直接访问（nginx `/media/` 公开 alias） | 中（旧问题） | HearYoutube 目录已单独屏蔽；旧书是否要收紧由作者决定 |
 | B-02 | 日志里有 passlib "error reading bcrypt version" 警告 | 低（旧问题） | passlib 与 bcrypt 4.x 不兼容的已知警告，不影响登录 |
 

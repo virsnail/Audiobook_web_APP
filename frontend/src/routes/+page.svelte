@@ -633,6 +633,18 @@
             <span class="hidden sm:inline">上传 Upload</span>
           </a>
 
+          <!-- 词汇表：HearYoutube 里点过“我会了”的词（K-06） -->
+          <a
+            href={resolve('/vocab')}
+            class="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-xl hover:bg-green-700 transition-colors"
+            title="Vocabulary｜词汇表"
+          >
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 19.5V4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5zM9 7h7M9 11h5"></path>
+            </svg>
+            <span class="hidden sm:inline">词汇表 Vocabulary</span>
+          </a>
+
           <!-- HearYoutube：提交 YouTube 链接 -->
           <a
             href={resolve('hyt')}

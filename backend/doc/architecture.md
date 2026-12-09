@@ -10,7 +10,7 @@
 | DB | PostgreSQL 17（`audiobook_db`），async SQLAlchemy + asyncpg；迁移用 psycopg2 |
 | Media｜媒体 | `/app/media`（宿主机 `./media`），书在 `media/books/<storage_path>/`，HearYoutube 在 `media/books/hyt/<video_id>/` |
 | Settings｜配置 | `app/config.py::Settings`，来自环境变量（K-05）；HearYoutube：`HYT_WORKER_TOKEN`、`HYT_STORAGE_CAP_GB`=15、`HYT_MIN_DISK_FREE_GB`=20、`HYT_MAX_HEIGHT`=480 |
-| Routers｜路由 | `/auth`、`/books`、`/activity`、`/tags`、`/hyt`（用户）、`/hyt/worker`（worker token） |
+| Routers｜路由 | `/auth`、`/books`、`/activity`、`/tags`、`/hyt`（用户）、`/hyt/worker`（worker token）、🆕 `/vocab`（个人词汇表，K-06，表 `vocab_entries`：每个用户每个 lemma 一行，`status = known` = 初步掌握；删用户级联删除，删书只把 `book_id` 置空） |
 
 ## Stack｜技术栈
 | Part | Choice | Why |

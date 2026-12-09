@@ -15,4 +15,4 @@ Bookshelf, reader, upload; HearYoutube submit page (`/ar/hyt`) and N+M player (`
 1. `doc/backlog.md` 2. `doc/workflow-diagram.md` 3. `doc/architecture.md` 4. `doc/update-history.md` 5. `doc/test-suite.md`
 
 ## Interfaces｜接口
-`../docs/contracts.md`：K-02（包格式，消费方）、K-03（用户 API，消费方）。
+`../docs/contracts.md`：K-02（包格式，消费方）、K-03（用户 API，消费方）、K-06（词汇表 API，消费方）。

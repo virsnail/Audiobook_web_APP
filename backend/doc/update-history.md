@@ -40,3 +40,9 @@ Derived from `git log -- backend/`.｜由 git 历史整理。
 - **Q11 (2026-12-08)**：作者同意旧书也改用票据：`/auth/media-ticket` 发用户级 24 小时票据（一本书架几十个封面只要一张），每个接口仍按原逻辑检查书的权限。
 - **Rate limits (2026-12-08)**：作者同意 Q09a：worker 报告 `rate_limited` 时等 `retry_after`，不计入尝试次数，3 天后放弃。原因：首次上线时 Google 429 两次就耗掉了 3 次中的 2 次。
 - **Rejected｜放弃**：在 VPS 下载（被 YouTube 拒绝）；用后端 StreamingResponse 发视频（慢）；一次性大文件上传（宿主机 nginx 20 MB 上限，且不可续传）。
+
+## 2026-12-09 — personal vocabulary｜个人词汇表
+- **What**：新表 `vocab_entries`（迁移 `f6a7b8c9d0e1`，只新增，符合 RL3）与 `/vocab` 接口（K-06）。
+- **Why（作者）**：在 HearYoutube 关键词旁点“我会了”，该词以后不再显示，并保存进词汇表的“初步掌握”；书架上要有“词汇表”按钮。
+- **Design｜设计**：按 (用户, lemma) 唯一，PUT 幂等；状态只有 `known`，以后要加“生词”等状态只需扩展 `VOCAB_STATUSES`（加法）。`book_id` 只在调用者能打开那本书时保存（同播放器的权限规则），避免通过词汇表看到别人私有书的标题；删书时 `SET NULL`，词仍算已会。
+- **Verify**：本地栈（postgres 16 + 本分支后端）迁移成功；`tests/e2e_vocab.py` 21/21；原有单元测试 21/21。

@@ -1,0 +1,3 @@
+# Record｜补记 · Key words: six mid-frequency hard words; LLM only for meanings · 2026-12-09
+
+Retroactive record｜事后补记: this change touched contract K-02 (new optional `kw` fields `cefr`, `rank`, `est`, `src`, `near`; new `pos` values `adv`, `phrase`; `checks.keywords`) and two components (C3 worker, C2 frontend) and was deployed on 2026-12-09 without a proposal first. Every decision was made by the author in the chat on that day (definition rank 3000–10000 × CEFR B2–C1; six per segment filled from ±3; phrasal verbs kept; Groq only for key-word meanings, 2 jobs/day; re-key the existing video). Details: `hearyoutube-worker/doc/update-history.md`, `frontend/doc/update-history.md`. Old packages stay valid (all new fields optional).

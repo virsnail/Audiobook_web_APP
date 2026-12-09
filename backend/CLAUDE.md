@@ -16,4 +16,4 @@ Users, books, tags, progress, sharing; HearYoutube jobs API, package and media a
 1. `doc/backlog.md` 2. `doc/workflow-diagram.md` 3. `doc/architecture.md` 4. `doc/update-history.md` 5. `doc/test-suite.md`
 
 ## Interfaces｜接口
-`../docs/contracts.md`：K-01（worker API，消费方）、K-02（包格式，校验方）、K-03（用户 API，生产方）、K-04（X-Accel，生产方）、K-05（配置）。
+`../docs/contracts.md`：K-01（worker API，消费方）、K-02（包格式，校验方）、K-03（用户 API，生产方）、K-04（X-Accel，生产方）、K-05（配置）、K-06（词汇表 API，生产方）。
