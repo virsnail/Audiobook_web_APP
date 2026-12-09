@@ -3,6 +3,7 @@
   hyt-worker run              claim queued jobs from the AR backend and process them (cron)
   hyt-worker local URL DIR    build a package into DIR without the backend (testing)
   hyt-worker job JSON         process one claimed job (run by `run` in a fresh interpreter)
+  hyt-worker rekey FILE [OUT] pick the key words of an existing segments.json again (writes OUT, uploads nothing)
 
 Before each job `run` upgrades the translation and Edge-TTS packages and self-tests them
 (upgrade.py), then runs the job in a child process so it uses the versions now on disk.
@@ -29,7 +30,8 @@ from pathlib import Path
 from .api import ApiClient
 from .download import DownloadError
 from .pipeline import build_package, upload_files
-from .llm import LlmLesson
+from .keywords import MeaningCache, keyword_stage
+from .llm import glosser_from_env
 from .qc import QualityError
 from .translate import DEFAULT_SPEC, CachedTranslator, RateLimited, make_translator
 
@@ -93,6 +95,7 @@ def _settings() -> dict:
     work = Path(os.environ.get("HYT_WORK_DIR", ROOT / "work"))
     return {
         "work": work,
+        "state": Path(os.environ.get("HYT_STATE_DIR", ROOT / "state")),  # outlives jobs: LLM budget, meanings
         "nltk": Path(os.environ.get("HYT_NLTK_DIR", ROOT / "nltk_data")),
         "max_height": int(os.environ.get("HYT_MAX_HEIGHT", "480")),
         "translators": os.environ.get("HYT_TRANSLATORS", DEFAULT_SPEC),
@@ -114,7 +117,7 @@ def process_job(api: ApiClient, job: dict, cfg: dict) -> None:
         package = build_package(
             job["url"], work, _translator(cfg, work), cfg["nltk"],
             max_height=int(job.get("max_height") or cfg["max_height"]),
-            js_runtimes=cfg["js"], progress=progress, llm=_llm(work),
+            js_runtimes=cfg["js"], progress=progress, **_keyword_tools(cfg, work),
         )
         names = upload_files(package)
         total = sum((work / n).stat().st_size for n in names)
@@ -208,21 +211,39 @@ def _translator(cfg: dict, work: Path) -> CachedTranslator:
     return CachedTranslator(make_translator(cfg["translators"]), work / "translations.json")
 
 
-def _llm(work: Path) -> LlmLesson | None:
-    """The optional LLM, only when HYT_LLM_API_KEY is set (the key is never logged)."""
-    key = os.environ.get("HYT_LLM_API_KEY", "").strip()
-    base, model = os.environ.get("HYT_LLM_BASE_URL", "").strip(), os.environ.get("HYT_LLM_MODEL", "").strip()
-    if not (key and base and model):
-        return None
-    return LlmLesson(base, model, key, work / "lesson.json",
-                     pause=float(os.environ.get("HYT_LLM_PAUSE", "8")))
+def _keyword_tools(cfg: dict, work: Path) -> dict:
+    """The optional key word LLM (only when HYT_LLM_API_KEY is set) and the shared meaning file."""
+    work.mkdir(parents=True, exist_ok=True)
+    return {"glosser": glosser_from_env(cfg["state"], work),
+            "meanings": MeaningCache(cfg["state"] / "kw_meanings.json")}
+
+
+def cmd_rekey(src: str, out: str | None) -> int:
+    """Pick the key words of an existing package again (new rules, or meanings from the LLM now
+    that there is budget). Reads segments.json, writes a new file next to it; uploads nothing."""
+    cfg = _settings()
+    path = Path(src)
+    package = json.loads(path.read_text(encoding="utf-8"))
+    segments = package["segments"]
+    work = cfg["work"] / f"rekey-{package.get('video_id', 'package')}"
+    tools = _keyword_tools(cfg, work)
+    kw, stats = keyword_stage([s["en"] for s in segments], cfg["nltk"], _translator(cfg, work), tools["glosser"],
+                              work / "keywords.json", tools["meanings"],
+                              progress=lambda m: logging.info("[keywords] %s", m))
+    for seg, words in zip(segments, kw):
+        seg["kw"] = words
+    package.setdefault("checks", {})["keywords"] = stats
+    dest = Path(out) if out else path.with_name(path.stem + ".rekeyed.json")
+    dest.write_text(json.dumps(package, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    logging.info("re-keyed %d segments -> %s: %s", len(segments), dest, json.dumps(stats, ensure_ascii=False))
+    return 0
 
 
 def cmd_local(url: str, out: str) -> int:
     cfg = _settings()
     pkg = build_package(url, Path(out), _translator(cfg, Path(out)), cfg["nltk"],
                         max_height=cfg["max_height"], js_runtimes=cfg["js"],
-                        progress=lambda s, m: logging.info("[%s] %s", s, m), llm=_llm(Path(out)))
+                        progress=lambda s, m: logging.info("[%s] %s", s, m), **_keyword_tools(cfg, Path(out)))
     logging.info("built %d segments, zh audio: %s", len(pkg["segments"]), pkg["zh_audio"])
     return 0
 
@@ -238,7 +259,12 @@ def main() -> None:
     lp.add_argument("out")
     jp = sub.add_parser("job")
     jp.add_argument("job_json")
+    rp = sub.add_parser("rekey")
+    rp.add_argument("segments_json")
+    rp.add_argument("out", nargs="?")
     a = p.parse_args()
+    if a.cmd == "rekey":
+        sys.exit(cmd_rekey(a.segments_json, a.out))
     if a.cmd == "run":
         sys.exit(cmd_run())
     sys.exit(cmd_job(a.job_json) if a.cmd == "job" else cmd_local(a.url, a.out))

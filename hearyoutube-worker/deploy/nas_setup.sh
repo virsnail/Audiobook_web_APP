@@ -15,12 +15,13 @@ log() { echo "$(date '+%F %T') hyt-setup: $*"; }
 ensure_python() {
     set -e
     cd "$APP"
-    mkdir -p tmp logs work nltk_data
+    mkdir -p tmp logs work nltk_data state
     export TMPDIR="$APP/tmp" PIP_CACHE_DIR="$APP/tmp/pip-cache"   # /tmp is a 64 MB tmpfs
     [ -x venv/bin/python ] || "$PY" -m venv venv
     venv/bin/python -m pip install -q --upgrade pip
     venv/bin/python -m pip install -q --upgrade .
-    venv/bin/python -c "from pathlib import Path; from hyt_worker.keywords import ensure_nltk_data; ensure_nltk_data(Path('$APP/nltk_data'))"
+    # NLTK data + the lemma rank table for key words (built once, cached in nltk_data/lemma_ranks.json)
+    venv/bin/python -c "from pathlib import Path; from hyt_worker.vocab import Vocab; Vocab(Path('$APP/nltk_data'))"
     [ -f .env ] && chmod 600 .env
     set +e
 }

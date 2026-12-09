@@ -18,14 +18,22 @@ flowchart TD
   ZX --> Q1{"qc.py::check_english<br/>英文音频 + 英文字幕合格?"}
   Q1 -- 否 --> FQ["QualityError → api.fail retryable=True"]
   Q1 -- 是 --> S["captions.py::parse_json3 → segment.py::split_sentences → group_chunks → chunk_bounds"]
-  S --> K["keywords.py::KeywordPicker.pick"]
-  K --> LL{"配置了 LLM key?"}
-  LL -- 是 --> L["llm.py::LlmLesson.run：译文 + 关键词语境义"]
-  LL -- 否 --> T
-  L -- "未完成的段" --> T["translate.py::CachedTranslator → FallbackTranslator（段落 + 关键词词元）"]
-  L --> Z
+  S --> T["translate.py::CachedTranslator → FallbackTranslator<br/>整段翻译（只用免费翻译链，不用 LLM）"]
   T -- "全部被限流 RateLimited" --> RL["api.fail rate_limited, retry_after 3 h"]
-  T --> Z{"有 zh.m4a?"}
+  T --> K["keywords.py::keyword_stage → select_keywords<br/>每段最多 6 个：名次 3000–10000 × CEFR B2–C1，不够就少"]
+  K --> KC{"释义已在 work/keywords.json<br/>或 state/kw_meanings.json?"}
+  KC -- 是 --> Z
+  KC -- 否 --> LL{"配置了 LLM key?"}
+  LL -- 否 --> KT["translate.py：翻译词元（src: mt）"]
+  LL -- 是 --> BG{"llm.py::Budget.refusal<br/>当天额度、本任务 45 %、未被 429 封锁?"}
+  BG -- 否 --> KT
+  BG -- 是 --> PC["Budget.wait_turn（每分钟 ≤ 7200 token / 27 请求）"]
+  PC --> GL["llm.py::KeywordGlosser._ask<br/>一次约 65 个词 → 语境释义（src: llm）"]
+  GL -- "下一批" --> BG
+  GL -- "429 长等待 / 故障 / 超时 / 漏答的词" --> KT
+  GL --> Z
+  KT -- "全部被限流 RateLimited" --> RL
+  KT --> Z{"有 zh.m4a?"}
   Z -- 否 --> TTS["tts.py::synthesize（Yunyang）→ zh_tts.mp3 + 每段 tts 区间"]
   Z -- 是 --> W
   TTS --> Q2{"qc.py::check_tts<br/>逐帧 48k CBR、区间首尾相接?"}
@@ -44,6 +52,7 @@ sequenceDiagram
   participant W as C3 worker (NAS)
   participant Y as YouTube
   participant G as Google translate / Edge-TTS
+  participant L as LLM (Groq, optional)
   participant B as C1 backend (VPS)
   W->>B: POST /hyt/worker/claim
   B-->>W: {job_id, url, video_id, max_height}
@@ -58,7 +67,15 @@ sequenceDiagram
     W->>Y: Chinese dub + Chinese captions (whichever is still missing)
   end
   W->>B: POST progress (downloading / segmenting / translating …)
-  W->>G: translate_batch (≈10–20 requests)
+  W->>G: translate_batch: segments (≈10–20 requests)
+  W->>W: select key words (offline: wordfreq rank × CEFR list)
+  opt HYT_LLM_API_KEY set and budget left
+    loop ≈9 requests for 600 segments, ≈2 per minute
+      W->>L: POST chat/completions (≈65 words + context, JSON answer)
+      L-->>W: meanings + usage + x-ratelimit-* → state/llm_budget.json
+    end
+  end
+  W->>G: translate_batch: lemmas the LLM did not answer
   opt no Chinese dub
     W->>G: Edge-TTS per segment
   end

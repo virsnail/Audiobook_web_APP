@@ -37,7 +37,7 @@ Changing a contract needs a proposal first (root `CLAUDE.md`).｜组件之间的
 
 ```json
 {"schema": 1, "video_id": "…", "source_url": "…", "title": "…", "channel": "…", "duration": 7379.0,
- "created_at": "ISO-8601 UTC", "translator": "llm:<model>+google-dict+google-gtx",
+ "created_at": "ISO-8601 UTC", "translator": "google-dict+google-gtx",
  "zh_audio": "dub | tts", "en_captions": "asr | manual",
  "checks": {"en_audio_s": 7379.1, "en_words": 21034, "en_captions_end_s": 7377.2,
             "zh_audio": "youtube dub | edge-tts (<why no dub>)", "zh_captions": "youtube | none (<why>)",
@@ -45,9 +45,11 @@ Changing a contract needs a proposal first (root `CLAUDE.md`).｜组件之间的
  "files": {"video": "video.mp4", "en": "en.m4a", "zh": "zh.m4a | zh_tts.mp3", "thumb": "thumb.jpg|null",
            "captions_en": "en.json3", "captions_zh": "zh.json3|null"},
  "segments": [{"i": 0, "start": 0.0, "end": 4.8, "en": "…", "zh": "…", "zh_yt": "…(可选)",
-               "kw": [{"pos": "verb|noun|adj", "word": "as spoken", "lemma": "…", "zh": "…"}],
+               "kw": [{"pos": "verb|noun|adj|adv|phrase", "word": "as spoken", "lemma": "…", "zh": "…",
+                       "cefr": "B1|B2|C1|C2", "rank": 4821, "est": true, "src": "llm|mt", "near": true}],
                "tts": [0.0, 2.1]}]}
 ```
+- **`kw`（2026-12-09 起的新规则；旧包仍然合法）**：每段 0–6 项，数组顺序即显示顺序：先是本段自己的词（按说出来的先后），再是从前后各 3 段借来的词（近的在前），后者带 `near: true`（自己的词没有这个字段；借来的词的 `word` 是它在原段里的原话，本段原文里找不到）。必有 `pos, word, lemma, zh`（`zh` 非空）。`pos` 取值：旧包 `verb|noun|adj`，新包另有 `adv`、`phrase`（短语动词，`word` 是原话如 "figure it out"，`lemma` 是 "figure out"）。新增字段全部可选：`cefr`（`B1|B2|C1|C2`）和 `rank`（词元的词频名次，整数，1 = 最常用）——`phrase` 没有这两项；`est: true` 仅当该词不在 CEFR 词表里、`cefr` 是按名次估计的（否则不出现）；`src` = 释义来源，`llm`（按该词所在段的语境）或 `mt`（词元的机器翻译）。`translator` 字段自此只列免费翻译链，不再含 `llm:<model>`（LLM 只用于关键词，用量记在 `checks.keywords`）。旧包没有这些字段，每段最多 3 项。`checks.keywords`（可选）是 worker 的统计：`{words, near, llm, mt, reused, llm_usage?}`。选词规则见 `hearyoutube-worker/doc/architecture.md`「Key words」。
 - **Invariants｜不变量**（backend `_validate_package` 检查）：`schema == 1`；segments 非空；每段 `end > start`；段与段不重叠且按时间排序。`tts` 仅在 `zh_audio == "tts"` 时出现，是 `zh_tts.mp3` 内的秒数区间。`checks`（2026-12-09 起，可选，旧包没有）是 worker 质检的记录，`zh_tts_*` 只在 TTS 时出现；backend 和前端目前不读它。worker 交包前保证（`qc.py`）：英文音频时长与视频一致、英文字幕覆盖视频；TTS 时 `zh_tts.mp3` 全部是同一码率（48 kbit/s）的 MP3 帧，各段 `tts` 区间首尾相接且终点等于文件时长。
 - **Producer｜生产方**：C3 `hyt_worker/pipeline.py::build_package`
 - **Consumers｜消费方**：C1 `app/routers/hyt.py::complete / get_package`；C2 `src/lib/hyt/engine.ts`、`src/routes/hyt/[bookId]/+page.svelte`

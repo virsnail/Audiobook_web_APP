@@ -10,9 +10,9 @@ from pathlib import Path
 
 from .captions import parse_json3
 from .download import Downloaded, download_all
-from .keywords import KeywordPicker
+from .keywords import MeaningCache, keyword_stage
 from .segment import chunk_bounds, chunk_text, group_chunks, split_sentences
-from .llm import LlmLesson
+from .llm import KeywordGlosser
 from .qc import check_english, check_tts
 from .translate import Translator
 
@@ -56,7 +56,8 @@ def build_package(
     max_height: int = 480,
     js_runtimes: dict | None = None,
     progress: Progress = lambda stage, msg: None,
-    llm: LlmLesson | None = None,
+    glosser: KeywordGlosser | None = None,
+    meanings: MeaningCache | None = None,
 ) -> dict:
     progress("downloading", "Downloading video, audio and captions｜下载视频、音频和字幕")
     dl: Downloaded = download_all(url, work, max_height=max_height, js_runtimes=js_runtimes)
@@ -69,33 +70,19 @@ def build_package(
     bounds = chunk_bounds(chunks, duration)
     en_texts = [chunk_text(c) for c in chunks]
 
-    progress("keywords", "Picking key words｜提取关键词")
-    picker = KeywordPicker(nltk_dir)
-    kws = [picker.pick(t) for t in en_texts]
-
-    # 1) Optional LLM: translation + in-context keyword meanings. 2) Whatever it did not finish
-    # goes through the plain translator chain (keywords then get dictionary-style meanings).
-    lesson: list[dict | None] = [None] * len(en_texts)
-    if llm is not None:
-        progress("translating", f"Translating {len(chunks)} chunks ({llm.name})｜翻译 {len(chunks)} 段")
-        lesson = llm.run(en_texts, [[k.word for k in ks] for ks in kws])
-    missing = [i for i, x in enumerate(lesson) if x is None]
-    zh_texts = [x["zh"] if x else "" for x in lesson]
-    names = [translator.name] + ([llm.name] if llm is not None and len(missing) < len(lesson) else [])
-    if missing:
-        progress("translating", f"Translating {len(missing)} chunks ({translator.name})｜翻译 {len(missing)} 段")
-        for i, zh in zip(missing, translator.translate_batch([en_texts[i] for i in missing])):
-            zh_texts[i] = zh
+    # Segments are translated by the plain translator chain only (author's rule, 2026-12-09: the
+    # LLM is for key word meanings and nothing else).
+    progress("translating", f"Translating {len(chunks)} chunks ({translator.name})｜翻译 {len(chunks)} 段")
+    zh_texts = translator.translate_batch(en_texts)
     # Never ship a lesson with holes: fail (retryable; the translation cache keeps finished chunks).
     if blank := [i for i, (en, zh) in enumerate(zip(en_texts, zh_texts)) if en.strip() and not zh.strip()]:
         raise RuntimeError(f"{len(blank)} chunks still untranslated (first: #{blank[0]})｜{len(blank)} 段未翻译")
 
-    need = sorted({k.lemma for i, ks in enumerate(kws) for k in ks
-                   if not (lesson[i] and lesson[i]["kw"].get(k.word.lower()))})
-    lemma_zh = dict(zip(need, translator.translate_batch(need))) if need else {}
-    for i, ks in enumerate(kws):
-        for k in ks:
-            k.zh = (lesson[i]["kw"].get(k.word.lower()) if lesson[i] else "") or lemma_zh.get(k.lemma, "")
+    progress("keywords", "Picking key words and their meanings｜提取关键词和释义")
+    kw_lists, kw_stats = keyword_stage(en_texts, nltk_dir, translator, glosser, work / "keywords.json", meanings,
+                                       progress=lambda msg: progress("keywords", msg))
+    checks["keywords"] = kw_stats
+    log.info("key words: %s", json.dumps(kw_stats, ensure_ascii=False))
 
     zh_yt = _zh_caption_texts(work / "zh.json3", bounds) if dl.has_zh_captions else None
 
@@ -119,7 +106,7 @@ def build_package(
             "end": bounds[i][1],
             "en": en_texts[i],
             "zh": zh_texts[i],
-            "kw": [k.to_json() for k in kws[i]],
+            "kw": kw_lists[i],
         }
         if zh_yt is not None and zh_yt[i]:
             seg["zh_yt"] = zh_yt[i]
@@ -143,7 +130,7 @@ def build_package(
         "channel": dl.channel,
         "duration": duration,
         "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "translator": "+".join(reversed(names)),
+        "translator": translator.name,
         "zh_audio": "dub" if dl.has_zh_audio else "tts",
         "en_captions": dl.en_caption_kind,
         "checks": checks,
