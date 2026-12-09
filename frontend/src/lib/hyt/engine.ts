@@ -13,10 +13,12 @@
  */
 
 export interface Keyword {
-  pos: 'verb' | 'noun' | 'adj';
+  pos: string; // verb | noun | adj, and since 2026-12 other parts of speech (labels: page POS_LABEL)
   word: string;
   lemma: string;
   zh: string;
+  cefr?: string; // B1 | B2 | C1 | C2 (K-02, 2026-12)
+  near?: boolean; // borrowed from a neighbouring segment (±3) to reach six words
 }
 
 export interface Segment {

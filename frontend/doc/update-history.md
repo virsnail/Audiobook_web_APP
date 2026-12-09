@@ -32,3 +32,4 @@ Derived from `git log -- frontend/`.｜由 git 历史整理。
 - **Not the cause｜不是原因**：缺少 HTTP 缓存。媒体已带 `Cache-Control: private, max-age=604800` 并支持 Range；问题是每次换 src 把已缓冲的数据扔掉。
 - **Review｜复核**：Fable 5.2 静态审查发现并已修复：iOS 预热失败后切换卡死、预热未完成时被暂停、apply 并发交错、加载中用户暂停被覆盖、监听器堆积、destroy 后仍下载。
 - **Open｜未完成**：真机 iPhone 锁屏/CarPlay 验证（backlog G-05）。
+- **Layout (2026-12-09, author feedback)**：画面随页面宽度铺满（去掉 `max-w-6xl`）；宽屏右侧一列（`clamp(20rem, 28vw, 30rem)`）上为全文（宽屏默认展开，`max-h-[45vh]` 滚动）、下为关键词，两块同宽；手机单列。左上角返回改为直接回书架（`/`），不再经过 HearYoutube 列表页。关键词区改为两列网格、最多 6 个词，`pos` 改为任意字符串（新增 adv、phrase 标签，未知词性原样显示），词性旁显示 CEFR 等级；从邻近段（±3）借来的词（`near: true`）半透明并标“邻近”，以配合 worker 新的选词规则。

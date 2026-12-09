@@ -27,7 +27,8 @@
   let audioEl2 = $state<HTMLAudioElement | null>(null);
   let videoEl = $state<HTMLVideoElement | null>(null);
   let showSettings = $state(false);
-  let showTranscript = $state(false);
+  // Wide screens: the transcript sits open in the right column; phones: folded under the player.
+  let showTranscript = $state(typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches);
   let driver: HytDriver | null = null;
   let lastServerSave = 0;
   let lastLocalSave = 0;
@@ -252,7 +253,9 @@
     }
   });
 
-  const POS_LABEL = { verb: 'Verb｜动词', noun: 'Noun｜名词', adj: 'Adjective｜形容词' } as const;
+  const POS_LABEL: Record<string, string> = {
+    verb: 'Verb｜动词', noun: 'Noun｜名词', adj: 'Adjective｜形容词', adv: 'Adverb｜副词', phrase: 'Phrase｜短语',
+  };
 </script>
 
 <!--
@@ -273,13 +276,13 @@
 <!-- second track, kept buffered for instant English/Chinese switches (driver.ts) -->
 <audio bind:this={audioEl2} preload="auto" class="hidden"></audio>
 
-<div class="max-w-6xl mx-auto px-3 sm:px-4 py-4">
+<div class="w-full px-3 sm:px-4 lg:px-6 py-4">
   <!-- top bar -->
   <div class="flex flex-wrap items-center gap-2 mb-3">
     <a
-      href={resolve('hyt')}
+      href={resolve('/')}
       class="text-blue-600 hover:underline text-sm whitespace-nowrap"
-    >← HearYoutube</a>
+    >← Bookshelf｜书架</a>
 
     <h1
       class="flex-1 min-w-0 font-semibold text-gray-800 truncate"
@@ -311,14 +314,16 @@
       role="alert"
     >
       {loadError}
-      <a class="underline" href={resolve('hyt')}>← HearYoutube</a>
+      <a class="underline" href={resolve('/')}>← Bookshelf｜书架</a>
     </div>
   {:else if !pkg}
     <p class="text-gray-500 p-8 text-center">Loading｜加载中…</p>
   {:else}
-    <div class="flex flex-col lg:flex-row gap-4">
+    <!-- Wide screens: the picture fills everything left of one right column (transcript above,
+         key words below, same width). Phones: one column. -->
+    <div class="flex flex-col gap-4 {prefs.mode !== 'listen' ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_clamp(20rem,28vw,30rem)] lg:items-start' : ''}">
       <!-- main column -->
-      <div class="flex-1 min-w-0">
+      <div class="min-w-0">
         {#if prefs.mode === 'video'}
           <div class="relative bg-black rounded-xl overflow-hidden aspect-video">
             <!-- svelte-ignore a11y_media_has_caption (captions are shown below from segments.json) -->
@@ -434,54 +439,56 @@
           </div>
         {/if}
 
-        {#if prefs.mode !== 'listen'}
-          <button
-            class="mt-4 text-sm text-blue-600 hover:underline"
-            onclick={() => showTranscript = !showTranscript}
-          >
-            {showTranscript ? '▾' : '▸'} Transcript｜全文 ({segs.length})
-          </button>
-          {#if showTranscript}
-            <ol bind:this={transcriptEl} class="mt-2 max-h-96 overflow-y-auto bg-white rounded-xl border border-gray-100 divide-y">
-              {#each segs as s (s.i)}
-                <li data-seg={s.i}>
-                  <button
-                    class="w-full text-left p-3 hover:bg-gray-50 {s.i === k ? 'bg-yellow-50' : ''}"
-                    onclick={() => driver?.jump(s.i)}
-                  >
-                    <span class="text-xs text-gray-400 mr-2">{fmt(s.start)}</span>
-                    <span class="text-gray-800">{s.en}</span>
-                    <span class="block text-gray-500 text-sm mt-1">{s.zh}</span>
-                  </button>
-                </li>
-              {/each}
-            </ol>
-          {/if}
-        {/if}
       </div>
 
       {#if prefs.mode !== 'listen'}
-        <!-- key words: segment k = the one playing now, or the next one once the previous ended -->
-        <aside class="lg:w-72 shrink-0" aria-label="Key words｜关键词">
-          <div class="bg-white rounded-xl border border-gray-100 shadow-sm p-4 lg:sticky lg:top-4">
+        <aside class="min-w-0 flex flex-col gap-4 lg:sticky lg:top-4" aria-label="Transcript and key words｜全文与关键词">
+          <section class="bg-white rounded-xl border border-gray-100 shadow-sm">
+            <button
+              class="w-full text-left px-4 py-3 text-sm font-semibold text-blue-600 hover:underline"
+              onclick={() => showTranscript = !showTranscript}
+              aria-expanded={showTranscript}
+            >
+              {showTranscript ? '▾' : '▸'} Transcript｜全文 ({segs.length})
+            </button>
+            {#if showTranscript}
+              <ol bind:this={transcriptEl} class="max-h-[45vh] overflow-y-auto border-t border-gray-100 divide-y">
+                {#each segs as s (s.i)}
+                  <li data-seg={s.i}>
+                    <button
+                      class="w-full text-left p-3 hover:bg-gray-50 {s.i === k ? 'bg-yellow-50' : ''}"
+                      onclick={() => driver?.jump(s.i)}
+                    >
+                      <span class="text-xs text-gray-400 mr-2">{fmt(s.start)}</span>
+                      <span class="text-gray-800 text-sm">{s.en}</span>
+                      <span class="block text-gray-500 text-xs mt-1">{s.zh}</span>
+                    </button>
+                  </li>
+                {/each}
+              </ol>
+            {/if}
+          </section>
+
+          <!-- key words: segment k = the one playing now, or the next one once the previous ended -->
+          <section class="bg-white rounded-xl border border-gray-100 shadow-sm p-4" aria-label="Key words｜关键词">
             <h2 class="text-sm font-semibold text-gray-500 mb-3">Key words｜关键词 · #{k + 1}</h2>
             {#if current?.kw?.length}
-              <ul class="space-y-3">
-                {#each current.kw as w (w.pos)}
-                  <li>
-                    <span class="text-xs text-gray-400">{POS_LABEL[w.pos]}</span>
-                    <p class="text-xl font-semibold text-gray-900">{w.lemma}</p>
+              <ul class="grid grid-cols-2 gap-x-4 gap-y-3">
+                {#each current.kw as w, wi (w.lemma + wi)}
+                  <li class="min-w-0 {w.near ? 'opacity-60' : ''}">
+                    <span class="text-xs text-gray-400">{POS_LABEL[w.pos] ?? w.pos}{#if w.cefr} · {w.cefr}{/if}{#if w.near} · nearby｜邻近{/if}</span>
+                    <p class="text-lg font-semibold text-gray-900 break-words">{w.lemma}</p>
                     {#if w.word.toLowerCase() !== w.lemma}
-                      <p class="text-xs text-gray-500">as spoken｜原文: {w.word}</p>
+                      <p class="text-xs text-gray-500 break-words">as spoken｜原文: {w.word}</p>
                     {/if}
-                    <p class="text-gray-700">{w.zh}</p>
+                    <p class="text-gray-700 text-sm break-words">{w.zh}</p>
                   </li>
                 {/each}
               </ul>
             {:else}
               <p class="text-gray-400 text-sm">—</p>
             {/if}
-          </div>
+          </section>
         </aside>
       {/if}
     </div>

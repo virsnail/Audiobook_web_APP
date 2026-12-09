@@ -18,7 +18,7 @@
 | Engine｜引擎 | `src/lib/hyt/engine.ts` | 纯函数状态机：`tick / jumpTo / seekTo / subtitleFor / videoTimeFor / secondsToBoundary`；无 DOM，可单测 |
 | Driver｜驱动 | `src/lib/hyt/driver.ts::HytDriver` | 🆕 2026-12-09：两个 `<audio>`（每个音轨一个）。空闲的那个暂停在该音轨下一次要用的位置并提前缓冲，en↔zh 切换 = 暂停一个、播放另一个（不重新下载、不重启解码器）。**iOS 锁屏/后台**仍只用用户点过的第一个元素切 src（iOS 只允许它在后台出声）。apply 串行执行。静音 `<video>`：中文阶段按英文倍速 x0 在段内循环（不再跟中文 1.75× 跑）；切换中（busy）不跟随、上一次 seek 未完成不再 seek、音频缓冲时画面暂停；边界用精确定时器 + `timeupdate`；busy 时不报告快照 |
 | API | `src/lib/hyt/api.ts` | K-03；打开播放器时取一次媒体票据，`mediaUrl()` 用票据（`?t=`），不把登录 JWT 放进 URL |
-| Pages | `src/routes/hyt/+page.svelte`、`src/routes/hyt/[bookId]/+page.svelte` | 提交与任务列表（处理中每 5 s 刷新）；播放器（三种模式、设置、关键词侧栏、全文列表、Media Session、快捷键） |
+| Pages | `src/routes/hyt/+page.svelte`、`src/routes/hyt/[bookId]/+page.svelte` | 提交与任务列表（处理中每 5 s 刷新）；播放器（三种模式、设置、Media Session、快捷键；宽屏画面铺满左侧，右列 = 全文 + 关键词（最多 6 个），手机单列；返回直达书架） |
 
 Modes｜模式：**Video｜视频**（画面 + 声音 + 字幕 + 关键词）、**Audio｜音频**（不下载视频）、**Listen｜聆听**（只有声音和大按钮，包用 `?lite=true`）。
 Keyword panel shows segment `k` = current segment, or the next one as soon as the previous ended (requirement 6).｜关键词显示第 k 段：正在播放的段，或上一段刚结束后的下一段（需求 6）。
