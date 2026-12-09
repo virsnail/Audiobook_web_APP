@@ -1,6 +1,6 @@
 # Proposal｜提案 · Personal vocabulary ("I know it")｜个人词汇表（我会了）· 2026-12-09
 
-Status｜状态：code written and tested locally, **not deployed**; waiting for the author's approval.｜代码已在本地写好并测试，未上线，等作者批准。
+Status｜状态：**approved by the author 2026-12-09 (Q32)**; deployed the same day.｜作者 2026-12-09 批准（Q32），当天上线。
 Note｜说明：the code was written before this proposal (rule: proposal first). Recorded in `docs/learnings.md` L-15.｜先写了代码后补提案，违反了“先提案”的规则，已记入错题本。
 
 ## Request｜需求（author, Q30/Q31）

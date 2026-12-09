@@ -20,7 +20,7 @@ of the result. Nothing waits on memory.｜凡是"以后要做"的事，当天就
 ## Register｜登记
 | ID | Due (UTC) | Task｜任务 | Decided | Proof of success｜验证 | Status｜状态 |
 |---|---|---|---|---|---|
-| SCH-01 | 2026-12-16 | Delete rollback images `backend:pre-r04`, `frontend:pre-r04`, `frontend:pre-kit3`, `backend:pre-q15`, `backend:pre-q19`, `frontend:pre-dualaudio`, `frontend:pre-layout6` (added 2026-12-09)｜删除回退镜像 (Q16) | 2026-12-09 | T01/T02 + AR health before and after; each tag removed or reported kept | ⏳ scheduled · dry run on the server 2026-12-09 ✅ (also under cron env) |
+| SCH-01 | 2026-12-16 | Delete rollback images `backend:pre-r04`, `frontend:pre-r04`, `frontend:pre-kit3`, `backend:pre-q15`, `backend:pre-q19`, `frontend:pre-dualaudio`, `frontend:pre-layout6`, `backend:pre-vocab`, `frontend:pre-vocab` (added 2026-12-09)｜删除回退镜像 (Q16) | 2026-12-09 | T01/T02 + AR health before and after; each tag removed or reported kept | ⏳ scheduled · dry run on the server 2026-12-09 ✅ (also under cron env) |
 | SCH-02 | 2026-12-22 | Verify `?token=` media URLs are refused｜确认旧链接已停用 (Q15; the switch itself is `LEGACY_URL_TOKEN_UNTIL`, deployed 2026-12-09) | 2026-12-09 | chapter audio: `?token=` → 401, `?t=` ticket → 200/206 | ⏳ scheduled · rehearsed 2026-12-09: today `?token=` 206 (still on, as planned) |
 | SCH-03 | after SCH-02 passes | Remove the dead legacy-token code (backend backlog G-03)｜删除旧链接兼容代码 | 2026-12-09 | code change, needs a session: tests + deploy | ⏳ waits for SCH-02 |
 | SCH-04 | 2026-12-16 | Purge media of the two deleted HearYoutube videos (`pjFlVc-EDzc`, `RYn8d5hmKgw`) from `media/trash-20261209/`｜彻底删除两个已删视频的媒体文件 (author 2026-12-09: keep only `4Unch--PmW0`) | 2026-12-09 | T01/T02 + AR health before and after; video absent from DB, folder gone | ⏳ scheduled |
