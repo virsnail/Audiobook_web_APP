@@ -42,6 +42,6 @@
 5. 服务器 `.env` 追加 `HYT_WORKER_TOKEN=$(openssl rand -hex 32)`（只做一次；不打印）。
 6. 备份数据库：`docker exec audiobook_db pg_dump -U audiobook audiobook | gzip > ~/backups/ar-<date>.sql.gz`。
 7. `docker run --rm -v …/nginx:/etc/nginx:ro --add-host backend:127.0.0.1 --add-host frontend:127.0.0.1 --add-host dk-english-app-cloud:127.0.0.1 nginx:1.30-alpine nginx -t`。
-8. `docker compose build backend frontend && docker compose up -d --no-deps backend frontend`；等 backend healthy（迁移自动执行）；`docker exec audiobook_nginx nginx -t && docker exec audiobook_nginx nginx -s reload`。
+8. 🆕 2026-12-09 起用 `bash ops/deploy.sh <label> <服务…>`（服务器上运行：前后各跑 T01+T02、快进到 deploy-x、打回退镜像 `pre-<label>`、构建并只重启这些服务、**把 Docker 构建缓存压到 30 GB**（与 EC `build-image.sh` 相同，作者 A10）、打印回退命令）。等价的手工步骤：`docker compose build backend frontend && docker compose up -d --no-deps backend frontend`；等 backend healthy（迁移自动执行）；`docker exec audiobook_nginx nginx -t && docker exec audiobook_nginx nginx -s reload`。
 9. 验收：`/ar/` 200、`/api/health`、`/dk/` 200、HearYoutube 提交页；再跑 T01 + T02，结果与基线一致。失败 → 先回滚（`git checkout <旧提交>` 后重建这两个容器），再查原因。
 10. 在服务器 `~/apps/Audiobook_web_APP/CHANGES.md` 记录：日期 · 改了什么 · 为什么 · 回滚点。
