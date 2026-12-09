@@ -18,4 +18,17 @@ Derived from `git log -- frontend/`.｜由 git 历史整理。
   - **Version choice**：pnpm 11 默认拒绝安装刚发布的包（`minimumReleaseAge`，防供应链投毒）。Kit 3.5.1 / adapter-node 6.0.7 发布不到一天，**不要**用 `minimumReleaseAgeExclude` 绕过它，退回 Kit 3.5.0（12-04）/ adapter-node 6.0.6（11-25）；3.5.1 只修开发模式的 Content-Type，6.0.7 改动了线上静态文件的返回方式，等它被别人用一段时间再升。同理不用当天发布的 Vite 8.4.2；TypeScript 用 6.x，因为 Kit 3 只接受 `^6 || ^7.1`，而 7 的最新正式版是 7.0.2。
   - **Verify**：浏览器实测登录跳转、书架封面、TXT/EPUB 阅读器播放、播放全部（`?playlist=`）、HearYoutube N+M（en×2 → zh → 下一段，单一 `<audio>`、视频静音）、聆听模式只取 lite 包；6 个页面零报错；后端回归 59/59。
 - **Dependency security (2026-12-08)**：`pnpm update`（不跨大版本）修掉 12/13 个有漏洞的包（kit 2.50→2.70、vite 7.3.8、svelte 5.60、devalue、rollup、postcss…）；`pnpm-workspace.yaml` 用 override 把 postcss-selector-parser 提到 ≥6.1.5。剩余见 backlog B-04。 同时删除了 2026-02 改用 pnpm 后遗留、构建从不使用的 `package-lock.json`（Dependabot 仍按它报 15 个告警）；本项目只认 `pnpm-lock.yaml`。
-- **Rejected｜放弃**：YouTube IFrame 播放器（不能切换音轨，倍速上限 2）；两个 audio 元素交替（iOS 锁屏下第二个元素无法自动播放）。
+- **Rejected｜放弃**：YouTube IFrame 播放器（不能切换音轨，倍速上限 2）；两个 audio 元素交替（iOS 锁屏下第二个元素无法自动播放）。→ 2026-12-09 改为“前台用两个、iOS 后台退回一个”，见 Era 5。
+## Era 5 — smooth English↔Chinese switch｜中英切换不卡（2026-12-09）
+- **What**：`driver.ts` 双 `<audio>` 热备；`engine.ts::videoTimeFor` 增加 `Settings` 参数，中文阶段画面按 x0/xch 比例放慢并在段内循环；页面 N 范围 1–10、M 范围 0–10（0 = 不播中文）。
+- **Why（作者反馈）**：英文切中文时画面“急速播放”、有时卡顿。
+- **Root causes（本地实测：真实 Chrome、每个请求加 400 ms 延迟、冷缓存、60 s，N=1 M=1 xch=1.75）**：
+  1. 画面倍速复制音频倍速 → 中文阶段画面 1.75× 狂奔（“急速播放”）。
+  2. 单一 `<audio>` 每次切换都换 src → 缓冲被丢弃、重新请求 + 读元数据 + seek → 音频空档 200 ms、`waiting` 4 次（手机网络更差）。
+  3. rAF 里的 `syncVideo` 在切换中（busy）也运行，此时 `currentTime` 为 0 → 画面跳到 0:00 再跳回（60 s 内 5 次）。
+  4. 音频缓冲时视频继续播，之后被漂移校正硬拉回 → 卡顿；慢网络下 seek 未落地又重复 seek，画面冻住（Fable 5.2 复核补充）。
+  5. `play()` 被自己的切换打断（AbortError）时误判为用户暂停。
+- **Result｜结果**：配音 最大空档 200 → 50 ms、画面跳 0:00 5 → 0、中文阶段画面倍速 1.75 → 1；TTS 最大空档 200 → 0 ms、跳 0:00 1 → 0。iOS 模拟：前台热备切换，后台只用第一个元素，阶段正常推进。
+- **Not the cause｜不是原因**：缺少 HTTP 缓存。媒体已带 `Cache-Control: private, max-age=604800` 并支持 Range；问题是每次换 src 把已缓冲的数据扔掉。
+- **Review｜复核**：Fable 5.2 静态审查发现并已修复：iOS 预热失败后切换卡死、预热未完成时被暂停、apply 并发交错、加载中用户暂停被覆盖、监听器堆积、destroy 后仍下载。
+- **Open｜未完成**：真机 iPhone 锁屏/CarPlay 验证（backlog G-05）。

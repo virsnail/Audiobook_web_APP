@@ -124,3 +124,33 @@ test('TTS Chinese phase loops the segment picture', () => {
   assert.equal(videoTimeFor(st, 4.5, SEGS, 'tts'), 7.5);
   assert.equal(videoTimeFor(st, 7, SEGS, 'dub'), 7);
 });
+
+test('Chinese phase picture runs at the English speed, not the Chinese one (2026-12-09)', () => {
+  const s = { N: 1, M: 1, x0: 1, xch: 1.75 };
+  const st = { k: 1, phase: 'zh', rep: 1 };
+  // dub: Chinese clock = video clock (seg 1 is 5..8)
+  const seg = SEGS[1];
+  const t = seg.start + 1.75; // 1 s of wall time at 1.75x
+  assert.equal(videoTimeFor(st, t, SEGS, 'dub', s), seg.start + 1); // picture moved 1 s, not 1.75 s
+  // without settings: the old behaviour (picture follows the audio)
+  assert.equal(videoTimeFor(st, t, SEGS, 'dub'), t);
+  // the picture loops inside the segment when the Chinese is longer
+  const len = seg.end - seg.start;
+  const far = seg.start + (len + 0.5) * 1.75;
+  assert.ok(Math.abs(videoTimeFor(st, far, SEGS, 'dub', s) - (seg.start + 0.5)) < 1e-9);
+});
+
+test('M=0 with N=1..10 never enters the Chinese phase', () => {
+  for (const N of [1, 3, 10]) {
+    const s = { N, M: 0, x0: 1, xch: 1.75 };
+    let st = { k: 0, phase: 'normal', rep: 0 };
+    let r = tick(st, SEGS[0].start, SEGS, s, 'dub');
+    assert.equal(r.state.phase, 'en');
+    st = r.state;
+    for (let rep = 1; rep < N; rep++) { r = tick(st, SEGS[0].end, SEGS, s, 'dub'); st = r.state; assert.equal(r.action.source, 'en'); }
+    r = tick(st, SEGS[0].end, SEGS, s, 'dub');
+    assert.equal(r.state.phase, 'normal');
+    assert.equal(r.state.k, 1);
+    assert.equal(r.action, null); // keeps playing English, no switch
+  }
+});

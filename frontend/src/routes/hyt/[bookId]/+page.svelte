@@ -24,6 +24,7 @@
   let loadError = $state('');
   let snap = $state<DriverSnapshot | null>(null);
   let audioEl = $state<HTMLAudioElement | null>(null);
+  let audioEl2 = $state<HTMLAudioElement | null>(null);
   let videoEl = $state<HTMLVideoElement | null>(null);
   let showSettings = $state(false);
   let showTranscript = $state(false);
@@ -62,8 +63,9 @@
   }
 
   function savePrefs() {
-    prefs.N = Math.round(clamp(Number(prefs.N), 0, 9, 2));
-    prefs.M = Math.round(clamp(Number(prefs.M), 0, 9, 1));
+    // N 1–10 (English is always heard); M 0–10, 0 = no Chinese audio (author, 2026-12-09).
+    prefs.N = Math.round(clamp(Number(prefs.N), 1, 10, 2));
+    prefs.M = Math.round(clamp(Number(prefs.M), 0, 10, 1));
     prefs.x0 = Math.round(clamp(Number(prefs.x0), 0.5, 3.5, 1) * 20) / 20;
     prefs.xch = Math.round(clamp(Number(prefs.xch), 0.5, 3.5, 1.75) * 20) / 20;
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
@@ -148,7 +150,7 @@
     if (!audioEl || !pkg) return;
     const urls = { en: media(pkg.files.en), zh: media(pkg.files.zh) };
     driver = new HytDriver(
-      audioEl,
+      audioEl2 ? [audioEl, audioEl2] : audioEl,
       prefs.mode === 'video' ? videoEl : null,
       pkg.segments,
       pkg.zh_audio,
@@ -268,6 +270,8 @@
 
 <!-- The single audio element carries all sound in every mode. -->
 <audio bind:this={audioEl} preload="auto" class="hidden"></audio>
+<!-- second track, kept buffered for instant English/Chinese switches (driver.ts) -->
+<audio bind:this={audioEl2} preload="auto" class="hidden"></audio>
 
 <div class="max-w-6xl mx-auto px-3 sm:px-4 py-4">
   <!-- top bar -->
@@ -403,11 +407,11 @@
           <div class="mt-4 p-4 bg-white rounded-xl border border-gray-100 shadow-sm grid sm:grid-cols-2 gap-4 text-sm">
             <label class="flex items-center justify-between gap-2">
               <span>English repeats N｜英文遍数</span>
-              <input type="number" min="0" max="9" bind:value={prefs.N} onchange={savePrefs} class="w-16 border rounded px-2 py-1" />
+              <input type="number" min="1" max="10" step="1" bind:value={prefs.N} onchange={savePrefs} class="w-16 border rounded px-2 py-1" />
             </label>
             <label class="flex items-center justify-between gap-2">
-              <span>Chinese repeats M｜中文遍数</span>
-              <input type="number" min="0" max="9" bind:value={prefs.M} onchange={savePrefs} class="w-16 border rounded px-2 py-1" />
+              <span>Chinese repeats M｜中文遍数 <small class="text-gray-500">(0 = no Chinese audio｜不播中文)</small></span>
+              <input type="number" min="0" max="10" step="1" bind:value={prefs.M} onchange={savePrefs} class="w-16 border rounded px-2 py-1" />
             </label>
             <label class="block">
               <span>Overall speed X0｜整体倍速 <b>{prefs.x0.toFixed(2)}×</b></span>

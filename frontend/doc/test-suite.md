@@ -1,6 +1,6 @@
 # C2 frontend · Test suite｜测试
 
-Run｜运行：`node --test tests/`（`tests/hyt-engine.test.ts`，9 个）。
+Run｜运行：`node --test tests/`（`tests/hyt-engine.test.ts`，11 个）。
 
 ## Common｜常规
 | ID | Name | Input | Expected | Mechanism | Test |
@@ -14,6 +14,10 @@ Run｜运行：`node --test tests/`（`tests/hyt-engine.test.ts`，9 个）。
 | C-07 | 跳段/拖进度 | — | 正确阶段 | `jumpTo`, `seekTo` | `jumpTo and seekTo` |
 | C-08 | 中文字幕选项 | zhSubs true/false | 中文阶段显示中/英 | `subtitleFor` | `subtitles…` |
 | C-09 | TTS 画面循环 | — | 视频在段内循环 | `videoTimeFor` | `TTS Chinese phase loops…` |
+| C-09a 🆕 | 中文阶段画面速度 | 配音，xch=1.75 | 画面按 x0 走（1 s 墙钟 = 1 s 画面），段内循环 | `videoTimeFor(…, settings)` | `Chinese phase picture runs at the English speed…` |
+| C-09b 🆕 | M=0 | N=1、3、10 | 从不进入中文阶段，不切源 | `tick` | `M=0 with N=1..10…` |
+| C-17 🆕 | 中英切换流畅度（bench） | 真实 Chrome，400 ms 延迟/请求，冷缓存，60 s，配音和 TTS | 最大音频空档 ≤ 50 ms；画面不跳 0:00；中文阶段画面倍速 = x0 | `driver.ts` | manual bench（2026-12-09 通过；旧版 200 ms / 5 次 / 1.75） |
+| C-18 🆕 | iOS 模拟 | `IOS = true`，前台 / 后台 | 前台热备切换；后台只用第一个元素换 src，阶段推进 | `driver.ts` | manual bench（2026-12-09 通过）；真机见 backlog G-05 |
 | C-10 | 浏览器实测 N+M | Chromium，真实包 | en1 → en2 → zh@1.75 → 下一段 en1 | `driver.ts` | manual（2026-12-08 通过） |
 | C-11 | 暂停 6 s 后继续 | 中文阶段 | 继续中文并进入下一段 | `driver.ts` | manual（2026-12-08 通过） |
 | C-12 | 刷新恢复 | 中文阶段暂停后刷新 | 同段、同阶段、同秒数、同源、同倍速 | page `persist/restorePosition` | manual（2026-12-08 通过） |

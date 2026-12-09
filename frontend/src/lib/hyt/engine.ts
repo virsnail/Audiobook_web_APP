@@ -176,13 +176,22 @@ export function secondsToBoundary(st: PlayState, t: number, segs: Segment[], zhK
   return zhRange(seg, zhKind)[1] - t;
 }
 
-/** The video picture that belongs to the audio position (TTS loops the segment picture). */
-export function videoTimeFor(st: PlayState, t: number, segs: Segment[], zhKind: 'dub' | 'tts'): number {
-  if (st.phase !== 'zh' || zhKind === 'dub' || st.k >= segs.length) return t;
+/**
+ * The video picture that belongs to the audio position.
+ * English phases: the picture is the English clock. Chinese phase (dub or TTS): the picture
+ * replays the segment at the English speed x0, looping if the Chinese is longer. It does not
+ * follow the Chinese speed xch: at the default 1.75x the picture would race (fixed 2026-12-09).
+ * Without settings (old callers) the picture runs at the Chinese audio's own speed.
+ */
+export function videoTimeFor(
+  st: PlayState, t: number, segs: Segment[], zhKind: 'dub' | 'tts', s?: Settings,
+): number {
+  if (st.phase !== 'zh' || st.k >= segs.length) return t;
   const seg = segs[st.k];
   const [z0] = zhRange(seg, zhKind);
   const len = Math.max(0.1, seg.end - seg.start);
-  return seg.start + ((t - z0) % len);
+  const ratio = s && s.xch > 0 ? s.x0 / s.xch : 1;
+  return seg.start + ((Math.max(0, t - z0) * ratio) % len);
 }
 
 /** Subtitle line to show (null = none). */
